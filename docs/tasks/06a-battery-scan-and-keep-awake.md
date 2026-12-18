@@ -1,6 +1,6 @@
 # 06a — Scan on battery (`tm battery-scan`) + keep the Mac awake while walking
 
-> **Status: implemented, live acceptance partial** (2026-12-18) — battery scan + reconnect verified live; grace release and clamshell pending. **Class:** feature · **Priority:** high (lost walks).
+> **Status: implemented, live acceptance partial** (2026-12-18) — battery scan, reconnect and grace release verified live; clamshell (step 6) pending. **Class:** feature · **Priority:** high (lost walks).
 > **Profile:** J2 V3 R2 P2 S1 — two daemon components (power gating in the run
 > loop, an IOKit sleep assertion owned across sessions) on the live daemon path;
 > decisive acceptance needs battery power, the real treadmill and macOS sleep.
@@ -242,7 +242,7 @@ Evidence tags: (a) incident/measurement or code read, (b) review-raised,
 | 3 (connect on battery) | `launchctl kill SIGTERM` on battery, flag on → reconnected in 6 s, assertion re-acquired (`connect credit`) | ✅ |
 | 5 (flag off) | flag off + restart on battery → `on battery with discovery disabled — going idle`, no reconnect, no assertion; flag on → `scan_on_battery enabled by config reload`, reconnected in 4 s | ✅ |
 | — | Steps across both outages: console counter 281 → 320 over a 26 s gap, credited after reconnect (daily 5121 → 5194) | ✅ |
-| 4 (release ≤ 10.5 min after the last step) | not yet observed | pending |
+| 4 (release ≤ 10.5 min after the last step) | Stepped off, auto-pause stopped the belt, console left on: last step 19:47:50 → `releasing idle sleep assertion reason="grace expired"` 19:57:59 (10 min 9 s); console power-off timer 20:01:21 → session ended, no re-acquire | ✅ |
 | 5b (AC restored while battery-scanning, then off) | covered by the unit witness only | pending |
 | 6 (clamshell + external display) | not yet observed | pending |
 
