@@ -16,8 +16,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Config toggles now replace top-level keys with any spacing around `=`
-  without creating duplicate TOML entries.
+- Config toggles now replace top-level keys with any spacing around `=` (or a
+  quoted key) without creating duplicate TOML entries.
 - The daemon stops the native BLE scan when entering battery idle mode.
 
 ## [0.5.0] — 2026-09-18

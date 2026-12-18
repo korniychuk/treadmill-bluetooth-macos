@@ -64,14 +64,31 @@ impl KeepAwake {
 
 /// Lives in the daemon loop so both the credit and the IOKit retry deadline
 /// survive reconnects. Only the assertion itself is scoped to a session.
-pub(crate) struct SleepPrevention {
+pub(crate) struct SleepPrevention<A: IdleSleepGuard = SleepAssertion> {
     policy: KeepAwake,
-    assertion: Option<SleepAssertion>,
+    assertion: Option<A>,
     retry_at: Option<Instant>,
+}
+
+/// Seam over the IOKit assertion so the retry/release rules are unit-tested.
+pub(crate) trait IdleSleepGuard: Sized {
+    fn acquire() -> Option<Self>;
+}
+
+impl IdleSleepGuard for SleepAssertion {
+    fn acquire() -> Option<Self> {
+        SleepAssertion::acquire()
+    }
 }
 
 impl SleepPrevention {
     pub(crate) fn new() -> Self {
+        Self::with_guard()
+    }
+}
+
+impl<A: IdleSleepGuard> SleepPrevention<A> {
+    fn with_guard() -> Self {
         Self {
             policy: KeepAwake::new(),
             assertion: None,
@@ -118,7 +135,7 @@ impl SleepPrevention {
         if self.assertion.is_some() || self.retry_at.is_some_and(|at| now < at) {
             return;
         }
-        self.assertion = SleepAssertion::acquire();
+        self.assertion = A::acquire();
         if self.assertion.is_none() {
             self.retry_at = Some(now + KEEP_AWAKE_TICK);
             return;
@@ -179,5 +196,46 @@ mod tests {
         assert_eq!(policy.decide(reconnect, true), Hold);
         policy.on_connect(reconnect + KEEP_AWAKE_GRACE);
         assert_eq!(policy.decide(reconnect + KEEP_AWAKE_GRACE, true), Release);
+    }
+
+    thread_local! {
+        static FAKE_OK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static FAKE_ACQUIRES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        static FAKE_RELEASES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    struct FakeGuard;
+
+    impl IdleSleepGuard for FakeGuard {
+        fn acquire() -> Option<Self> {
+            FAKE_ACQUIRES.with(|c| c.set(c.get() + 1));
+            FAKE_OK.with(|c| c.get()).then(|| FakeGuard)
+        }
+    }
+
+    impl Drop for FakeGuard {
+        fn drop(&mut self) {
+            FAKE_RELEASES.with(|c| c.set(c.get() + 1));
+        }
+    }
+
+    #[test]
+    fn failed_acquire_retries_once_per_tick_and_session_end_releases() {
+        let now = Instant::now();
+        let mut prevention = SleepPrevention::<FakeGuard>::with_guard();
+        prevention.on_connect(now);
+        prevention.on_steps(now + Duration::from_secs(1));
+        prevention.on_tick(now + KEEP_AWAKE_TICK - Duration::from_nanos(1));
+        assert_eq!(FAKE_ACQUIRES.with(|c| c.get()), 1, "retry before the tick");
+        FAKE_OK.with(|c| c.set(true));
+        prevention.on_tick(now + KEEP_AWAKE_TICK);
+        prevention.on_steps(now + KEEP_AWAKE_TICK * 2);
+        assert_eq!(
+            FAKE_ACQUIRES.with(|c| c.get()),
+            2,
+            "held guard is not re-acquired"
+        );
+        prevention.on_session_end(now + KEEP_AWAKE_TICK * 2);
+        assert_eq!(FAKE_RELEASES.with(|c| c.get()), 1);
     }
 }

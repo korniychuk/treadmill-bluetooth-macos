@@ -114,7 +114,7 @@ pub fn upsert_top_level_key(path: &std::path::Path, key: &str, value: &str) -> a
 
     let existing_line = lines[..section_start].iter().position(|line| {
         line.split_once('=')
-            .is_some_and(|(name, _)| name.trim() == key)
+            .is_some_and(|(name, _)| name.trim().trim_matches('"') == key)
     });
     let new_line = format!("{key} = {value}");
     match existing_line {
@@ -224,6 +224,7 @@ mod tests {
             "scan_on_battery=false\n",
             "scan_on_battery = false\n",
             "  scan_on_battery   =false\n",
+            "\"scan_on_battery\" = false\n",
             "",
         ] {
             let longer = "scan_on_battery_x = 1";

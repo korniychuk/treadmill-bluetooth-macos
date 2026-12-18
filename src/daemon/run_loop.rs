@@ -341,6 +341,9 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
                         if !gate.reconcile(&mut state) {
                             continue;
                         }
+                        if gate.should_scan() {
+                            info!("scan_on_battery enabled by config reload — scanning on battery");
+                        }
                     }
                     _ = persist_tick.tick() => {}
                 }

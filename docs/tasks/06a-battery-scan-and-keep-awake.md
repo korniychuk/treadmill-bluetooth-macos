@@ -244,6 +244,17 @@ Evidence tags: (a) incident/measurement or code read, (b) review-raised,
   exclusive grace; label witness misses rendering → D3 `describe_power_mode`.
   P2 mutation-proof gaps → «Mutation statement». Not taken: an IOKit assertion
   timeout backstop (D10 rationale).
+- **Implementation** — Astra high (run `06a-impl`): `a67c403` + `4a2d496` (fmt);
+  318 tests, all eight mutation-statement witnesses red under their mutation.
+- **Code r1 — Fable, GO, 0 P1 / 1 P2 / 2 P3**, fixed inline in the orchestrating
+  session: P2 retry/release rules of `SleepPrevention` untested → `IdleSleepGuard`
+  seam + `failed_acquire_retries_once_per_tick_and_session_end_releases`
+  (red with the retry gate removed); P3 no INFO when a config reload starts
+  battery scanning → INFO line; P3 quoted top-level key (`"key" = …`) duplicated
+  by `upsert_top_level_key` → matched, witness case added. Observations accepted
+  as residuals: the assertion can outlive the session by the HR disconnect bound
+  (≤ 10 s); steps then a reconnect grant a fresh connect credit (≤ ~2 graces after
+  the last step, by D8); the grace counts awake time (`Instant`).
 
 ## Scope
 
