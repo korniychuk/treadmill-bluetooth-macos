@@ -235,7 +235,11 @@ mod tests {
             let written = std::fs::read_to_string(&path).unwrap();
             std::fs::remove_file(&path).unwrap();
             std::fs::remove_dir(&dir).unwrap();
-            assert_eq!(written, format!("{longer}\nscan_on_battery = true\n{section}"), "{line}");
+            assert_eq!(
+                written,
+                format!("{longer}\nscan_on_battery = true\n{section}"),
+                "{line}"
+            );
         }
     }
 

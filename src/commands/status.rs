@@ -379,9 +379,18 @@ mod tests {
 
     #[test]
     fn describe_power_mode_renders_known_modes_and_preserves_unknown() {
-        assert_eq!(describe_power_mode("ac_scanning"), "on AC power, actively scanning");
-        assert_eq!(describe_power_mode("battery_scanning"), "on battery, scanning (battery-scan on)");
-        assert_eq!(describe_power_mode("battery_idle"), "on battery, idling (scanning paused to save power)");
+        assert_eq!(
+            describe_power_mode("ac_scanning"),
+            "on AC power, actively scanning"
+        );
+        assert_eq!(
+            describe_power_mode("battery_scanning"),
+            "on battery, scanning (battery-scan on)"
+        );
+        assert_eq!(
+            describe_power_mode("battery_idle"),
+            "on battery, idling (scanning paused to save power)"
+        );
         assert_eq!(describe_power_mode("future_mode"), "future_mode");
     }
 

@@ -43,12 +43,18 @@ impl KeepAwake {
     }
 
     fn activity_reason(&self) -> &'static str {
-        if self.connect_armed { "steps" } else { "connect credit" }
+        if self.connect_armed {
+            "steps"
+        } else {
+            "connect credit"
+        }
     }
 
     fn decide(&self, now: Instant, connected: bool) -> KeepAwakeDecision {
         if connected
-            && self.last_activity.is_some_and(|at| now.duration_since(at) < KEEP_AWAKE_GRACE)
+            && self
+                .last_activity
+                .is_some_and(|at| now.duration_since(at) < KEEP_AWAKE_GRACE)
         {
             return KeepAwakeDecision::Hold;
         }
@@ -96,7 +102,11 @@ impl SleepPrevention {
             KeepAwakeDecision::Hold => self.acquire_if_due(now),
             KeepAwakeDecision::Release => {
                 if let Some(assertion) = self.assertion.take() {
-                    let reason = if connected { "grace expired" } else { "session ended" };
+                    let reason = if connected {
+                        "grace expired"
+                    } else {
+                        "session ended"
+                    };
                     info!(reason, "releasing idle sleep assertion");
                     drop(assertion);
                 }
@@ -114,7 +124,10 @@ impl SleepPrevention {
             return;
         }
         self.retry_at = None;
-        info!(reason = self.policy.activity_reason(), "acquired idle sleep assertion");
+        info!(
+            reason = self.policy.activity_reason(),
+            "acquired idle sleep assertion"
+        );
     }
 }
 

@@ -127,7 +127,10 @@ impl DaemonState {
     // HR and Zone session fixtures only need the default discovery policy.
     #[cfg(test)]
     pub(crate) fn new(on_ac: bool) -> Self {
-        Self::with_power(on_ac, crate::config::scan_on_battery::DEFAULT_SCAN_ON_BATTERY)
+        Self::with_power(
+            on_ac,
+            crate::config::scan_on_battery::DEFAULT_SCAN_ON_BATTERY,
+        )
     }
 
     pub(super) fn with_power(on_ac: bool, scan_on_battery: bool) -> Self {

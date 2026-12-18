@@ -29,5 +29,8 @@ pub(crate) fn run_battery_scan(action: Option<BatteryScanAction>) -> Result<()> 
 }
 
 pub(super) fn print_setting(enabled: bool) {
-    println!("battery scan: {}", highlight_config(if enabled { "on" } else { "off" }));
+    println!(
+        "battery scan: {}",
+        highlight_config(if enabled { "on" } else { "off" })
+    );
 }

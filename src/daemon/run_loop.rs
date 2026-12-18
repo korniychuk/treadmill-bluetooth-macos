@@ -298,7 +298,10 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
     let on_ac = match power_events.recv().await {
         Some(PowerEvent::AcPowerChanged(on_ac)) => on_ac,
         Some(other) => {
-            warn!(?other, "unexpected first power event — reading current power source");
+            warn!(
+                ?other,
+                "unexpected first power event — reading current power source"
+            );
             power::is_on_ac_power()
         }
         None => {

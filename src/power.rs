@@ -304,7 +304,10 @@ impl SleepAssertion {
             )
         };
         if result != kIOReturnSuccess {
-            warn!(result, "IOPMAssertionCreateWithName failed — idle sleep remains possible");
+            warn!(
+                result,
+                "IOPMAssertionCreateWithName failed — idle sleep remains possible"
+            );
             return None;
         }
         Some(Self { id })
