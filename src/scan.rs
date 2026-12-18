@@ -183,6 +183,18 @@ pub async fn connect_treadmill(adapter: &Adapter) -> Result<Peripheral> {
     bail!("no FTMS treadmill found within {:?}", SCAN_TIMEOUT)
 }
 
+/// Cancelling discovery does not stop the native CoreBluetooth scan.
+pub async fn stop_scan_best_effort(adapter: &Adapter) {
+    match timeout(CONNECT_TIMEOUT, adapter.stop_scan()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => warn!(%err, "stop_scan failed on battery idle entry"),
+        Err(_) => warn!(
+            timeout_s = CONNECT_TIMEOUT.as_secs(),
+            "stop_scan timed out on battery idle entry"
+        ),
+    }
+}
+
 /// Best-effort disconnect bounded by [`CONNECT_TIMEOUT`]: on a hard
 /// power-off CoreBluetooth may never complete the disconnect (observed live
 /// hanging for ~10 hours), so a timeout here only gets logged — the caller

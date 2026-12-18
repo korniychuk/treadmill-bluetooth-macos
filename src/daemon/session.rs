@@ -20,6 +20,7 @@ use super::hr::{
     spawn_hr_connect_attempt,
 };
 use super::led::try_apply_led_on_connect;
+use super::run_loop::PowerGate;
 use super::speed::{try_apply_default_speed, try_apply_start_speed, try_restore_speed};
 use super::state::{DaemonState, persist_daemon_status, tolerate_db_write};
 use super::watchdog::Watchdog;
@@ -37,6 +38,7 @@ use crate::ftms;
 use crate::goals::{self, Goal};
 use crate::hr;
 use crate::hr_session::{HR_NOTIFICATION_TIMEOUT, HrFrameAction, HrReconnect, HrSession};
+use crate::keep_awake::{KEEP_AWAKE_TICK, SleepPrevention};
 use crate::logger::WorkoutLogger;
 use crate::notify;
 use crate::power::PowerEvent;
@@ -65,11 +67,13 @@ pub(super) async fn stream_with_presence(
     store: &mut Store,
     state: &mut DaemonState,
     watchdog: &Watchdog,
-    on_ac: &mut bool,
+    gate: &mut PowerGate,
+    keep_awake: &mut SleepPrevention,
     config: &mut LiveConfig,
     zoom: &AlacrittyZoom,
     db_persist_failures: &mut u32,
 ) -> Result<()> {
+    let mut keep_awake_tick = tokio::time::interval(KEEP_AWAKE_TICK);
     // Apply `led_on_connect` once per BLE session (задача 059). A reconnect
     // after a drop re-enters here; the write is idempotent. Failure is
     // swallowed inside the helper — the strip is cosmetic.
@@ -139,42 +143,33 @@ pub(super) async fn stream_with_presence(
     // `db_persist_failures` is owned by `run()` and shared with the idle
     // heartbeat (backlog 011) — DB health outlives any single BLE session.
 
+    let mut power_listener_active = true;
     loop {
         tokio::select! {
             biased;
-            event = power_events.recv() => {
-                match event {
-                    Some(PowerEvent::AcPowerChanged(new_on_ac)) => {
-                        *on_ac = new_on_ac;
-                        state.set_power_mode(new_on_ac);
-                        persist_daemon_status(state, store, watchdog, db_persist_failures);
+            // Expire even with skipped DB writes or a continuously ready stream.
+            _ = keep_awake_tick.tick() => keep_awake.on_tick(Instant::now()),
+            event = power_events.recv(), if power_listener_active => {
+                let Some(event) = event else {
+                    error!("power-event channel closed while a session is active — continuing without power-state visibility");
+                    power_listener_active = false;
+                    continue;
+                };
+                gate.handle_event(event, state);
+                persist_daemon_status(state, store, watchdog, db_persist_failures);
+                if event == PowerEvent::WillPowerOff {
+                    warn!("system will power off — closing active session best-effort before the process may be killed");
+                    logger.finish();
+                    store.end_session()?;
+                    if let Some(p) = hr_peripheral.take() {
+                        scan::disconnect_best_effort(&p).await;
                     }
-                    Some(PowerEvent::WillSleep) => {
-                        info!("system will sleep — active session left connected, BLE will drop on its own if it doesn't survive");
-                        persist_daemon_status(state, store, watchdog, db_persist_failures);
-                    }
-                    Some(PowerEvent::DidWake) => {
-                        info!("system woke while connected — active session unaffected");
-                        persist_daemon_status(state, store, watchdog, db_persist_failures);
-                    }
-                    Some(PowerEvent::WillPowerOff) => {
-                        warn!("system will power off — closing active session best-effort before the process may be killed");
-                        logger.finish();
-                        store.end_session()?;
-                        if let Some(p) = hr_peripheral.take() {
-                            scan::disconnect_best_effort(&p).await;
-                        }
-                        // Return directly (rather than `break`) so the normal
-                        // "stream ended" path below — which logs an `error!`
-                        // for what would otherwise look like an unexpected
-                        // disconnect — never runs for this controlled exit.
-                        return Ok(());
-                    }
-                    None => {
-                        error!("power-event channel closed while a session is active — continuing without power-state visibility");
-                    }
+                    // Return directly (rather than `break`) so the normal
+                    // "stream ended" path below — which logs an `error!`
+                    // for what would otherwise look like an unexpected
+                    // disconnect — never runs for this controlled exit.
+                    return Ok(());
                 }
-                continue;
             }
             // Absolute deadline, not `timeout(NOTIFICATION_TIMEOUT, ...)`: `select!`
             // rebuilds every arm's future on each pass, so a relative timeout is
@@ -516,6 +511,10 @@ pub(super) async fn stream_with_presence(
                 // credited, so gate the goal check on that to avoid a query
                 // every idle second.
                 if deltas.steps > 0 {
+                    // credit_or_hold discards even positive deltas outside Walking.
+                    if accumulator.state() == PresenceState::Walking {
+                        keep_awake.on_steps(Instant::now());
+                    }
                     celebrate_reached_goals(store, &config.goals)?;
                 }
                 persist_daemon_status(state, store, watchdog, db_persist_failures);
@@ -537,6 +536,7 @@ pub(super) async fn stream_with_presence(
                 }
             }
             _ = config_tick.tick() => {
+                let power_mode_changed = gate.reconcile(state);
                 // Typed hot-reload (задача 052): mtime gate → ConfigDelta →
                 // apply_config → effect executor. No silent field copies.
                 if let Some(delta) =
@@ -565,8 +565,10 @@ pub(super) async fn stream_with_presence(
                     // `tm status` (задача 022): the file was actually re-read here
                     // even when the delta is empty (mtime moved, content identical).
                     state.set_config(&config.goals, config.auto_pause);
-                    persist_daemon_status(state, store, watchdog, db_persist_failures);
+                } else if !power_mode_changed {
+                    continue;
                 }
+                persist_daemon_status(state, store, watchdog, db_persist_failures);
             }
             // A background connect attempt finished (задача 025). `NotFound`
             // is the routine case (no strap worn) — just let the reconnect

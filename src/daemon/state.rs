@@ -124,13 +124,19 @@ pub(crate) struct DaemonState {
 }
 
 impl DaemonState {
+    // HR and Zone session fixtures only need the default discovery policy.
+    #[cfg(test)]
     pub(crate) fn new(on_ac: bool) -> Self {
+        Self::with_power(on_ac, crate::config::scan_on_battery::DEFAULT_SCAN_ON_BATTERY)
+    }
+
+    pub(super) fn with_power(on_ac: bool, scan_on_battery: bool) -> Self {
         Self {
             connected: false,
             presence_state: None,
             last_connected_at: None,
             last_disconnected_at: None,
-            power_mode: power_mode_label(on_ac),
+            power_mode: power_mode_label(on_ac, scan_on_battery),
             power_mode_since: Utc::now(),
             config_goals: None,
             config_auto_pause_secs: None,
@@ -168,12 +174,14 @@ impl DaemonState {
     /// Update the power mode, bumping `power_mode_since` only on an actual
     /// change (repeated events for the same mode must not reset the "since"
     /// timestamp shown by the future `status` command).
-    pub(super) fn set_power_mode(&mut self, on_ac: bool) {
-        let mode = power_mode_label(on_ac);
-        if self.power_mode != mode {
-            self.power_mode = mode;
-            self.power_mode_since = Utc::now();
+    pub(super) fn set_power_mode(&mut self, on_ac: bool, scan_on_battery: bool) -> bool {
+        let mode = power_mode_label(on_ac, scan_on_battery);
+        if self.power_mode == mode {
+            return false;
         }
+        self.power_mode = mode;
+        self.power_mode_since = Utc::now();
+        true
     }
 
     /// Upsert the current state into `daemon_status` and mark the watchdog
@@ -209,8 +217,14 @@ impl DaemonState {
     }
 }
 
-pub(super) fn power_mode_label(on_ac: bool) -> &'static str {
-    if on_ac { "ac_scanning" } else { "battery_idle" }
+pub(super) fn power_mode_label(on_ac: bool, scan_on_battery: bool) -> &'static str {
+    if on_ac {
+        "ac_scanning"
+    } else if scan_on_battery {
+        "battery_scanning"
+    } else {
+        "battery_idle"
+    }
 }
 
 #[cfg(test)]
@@ -259,17 +273,26 @@ mod tests {
         assert_eq!(status.config_auto_pause_secs, Some(300));
         assert!(status.config_loaded_at.is_some());
     }
+
+    #[test]
+    fn power_mode_label_distinguishes_three_modes() {
+        assert_eq!(power_mode_label(true, false), "ac_scanning");
+        assert_eq!(power_mode_label(true, true), "ac_scanning");
+        assert_eq!(power_mode_label(false, true), "battery_scanning");
+        assert_eq!(power_mode_label(false, false), "battery_idle");
+    }
+
     #[test]
     pub(super) fn set_power_mode_only_bumps_since_on_actual_change() {
         let mut state = DaemonState::new(true);
         let since_before = state.power_mode_since;
 
         // Same mode again — must not reset `power_mode_since`.
-        state.set_power_mode(true);
+        assert!(!state.set_power_mode(true, true));
         assert_eq!(state.power_mode_since, since_before);
         assert_eq!(state.power_mode, "ac_scanning");
 
-        state.set_power_mode(false);
+        assert!(state.set_power_mode(false, false));
         assert_eq!(state.power_mode, "battery_idle");
         assert!(state.power_mode_since >= since_before);
     }

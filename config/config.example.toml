@@ -22,6 +22,9 @@ goals = [8000, 10000, 12000]
 # After the pause the treadmill's own built-in shutoff powers it down.
 # auto_pause_minutes = 5
 
+# Discover the treadmill while unplugged at the cost of extra battery use.
+# scan_on_battery = false
+
 # Show the live belt speed (km/h) in the tmux widget, e.g. `3.1kmh`. Off by
 # default. Toggle with `tm speed-widget on`/`off` instead of hand-editing —
 # either works, this is just a plain boolean.

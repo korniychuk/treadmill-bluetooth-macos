@@ -41,7 +41,7 @@ and can drive the treadmill (start / stop / target speed). 🏃💨
 - 🖥️ **tmux status-bar widget** — see the current workout in your status line
   (see [`scripts/tmux/`](./scripts/tmux)).
 - 🛟 **Self-healing daemon** — auto reconnect, watchdog, pause/resume speed
-  restore, AC-power awareness (won't drain the battery when idle).
+  restore, optional scanning on battery, and idle sleep prevention during walks.
 
 ## 📸 Demo
 
@@ -133,6 +133,7 @@ tm stats              # today's stats;  tm stats --all  → every day
 tm stats --json [--all]  # same as a versioned JSON document (no BLE, read-only)
 tm samples --after-id 0 --limit 1000  # page raw readings as JSON (cursor: next_after_id)
 tm status             # daemon / connection / presence snapshot
+tm battery-scan [on|off]  # show or change discovery on battery (default off)
 tm widget             # compact TSV of the current workout (for status bars)
 tm hr                 # diagnostic: connect to a heart-rate sensor, print battery + live bpm
 tm doctor             # liveness matrix for diagnostics (no BLE)
@@ -201,6 +202,7 @@ Copy [`config/config.example.toml`](./config/config.example.toml) there and edit
 goals = [8000, 10000, 12000]
 # workout_gap_minutes = 15
 # auto_pause_minutes = 5
+# scan_on_battery = false
 ```
 
 - 🎯 `goals` — up to 3 thresholds; each is celebrated once per day with a toast.
@@ -210,9 +212,21 @@ goals = [8000, 10000, 12000]
 - ⏸️ `auto_pause_minutes` (optional, default 5, `0` = off) — how long the belt may
   keep running while nobody is walking (you stepped off) before the daemon pauses
   it; the machine's own shutoff then powers it down.
+- 🔋 `scan_on_battery` (default `false`) — run `tm battery-scan on` to look for
+  the treadmill while unplugged. Discovery resumes within 5 seconds of an idle
+  config change. Repeated scans use extra battery. `tm battery-scan off` stops
+  discovery at the next scan cycle (about 30 seconds) and leaves an active
+  connection alone. Check the setting and current power mode with `tm status`.
 - 🧩 `show_speed`, `led_on_connect`, `alacritty_zoom` / `alacritty_zoom_pt`,
   `[zone_hold]` — usually written by the matching `tm …` setter; see the example
   file for defaults.
+
+On either power source the daemon prevents idle system sleep for 10 minutes
+after the initial connection and after each credited step. Only steps grant
+another connection grace period. The daemon checks expiry every 30 seconds
+and releases the assertion when the session ends. The display can still sleep.
+Wake the Mac before starting a walk. Closing the lid without an external
+display still forces sleep.
 
 Edits are **hot-reloaded** by the daemon within ~5s while it is connected to the
 treadmill (see [`docs/tasks/017`](./docs/tasks/017-hot-reload-goals-config.md)).

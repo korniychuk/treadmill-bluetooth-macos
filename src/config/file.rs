@@ -112,10 +112,10 @@ pub fn upsert_top_level_key(path: &std::path::Path, key: &str, value: &str) -> a
         .position(|l| l.trim_start().starts_with('['))
         .unwrap_or(lines.len());
 
-    let prefix = format!("{key} =");
-    let existing_line = lines[..section_start]
-        .iter()
-        .position(|l| l.trim_start().starts_with(&prefix));
+    let existing_line = lines[..section_start].iter().position(|line| {
+        line.split_once('=')
+            .is_some_and(|(name, _)| name.trim() == key)
+    });
     let new_line = format!("{key} = {value}");
     match existing_line {
         Some(offset) => lines[offset] = new_line,
@@ -214,6 +214,29 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn upsert_top_level_key_matches_exact_key_with_any_spacing() {
+        let dir = std::env::temp_dir().join(format!("tm-spacing-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        for line in [
+            "scan_on_battery=false\n",
+            "scan_on_battery = false\n",
+            "  scan_on_battery   =false\n",
+            "",
+        ] {
+            let longer = "scan_on_battery_x = 1";
+            let section = "[zone_hold]\nscan_on_battery = false\n";
+            let input = format!("{longer}\n{line}{section}");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&path, input).unwrap();
+            upsert_top_level_key(&path, "scan_on_battery", "true").unwrap();
+            let written = std::fs::read_to_string(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::remove_dir(&dir).unwrap();
+            assert_eq!(written, format!("{longer}\nscan_on_battery = true\n{section}"), "{line}");
+        }
     }
 
     #[test]

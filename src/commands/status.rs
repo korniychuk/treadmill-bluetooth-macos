@@ -180,6 +180,16 @@ pub(crate) fn age_secs_rfc3339(rfc3339: &str, now_ms: i64) -> Option<i64> {
     let then_ms = dt.with_timezone(&Utc).timestamp_millis();
     Some((now_ms - then_ms) / 1000)
 }
+
+fn describe_power_mode(mode: &str) -> &str {
+    match mode {
+        "ac_scanning" => "on AC power, actively scanning",
+        "battery_scanning" => "on battery, scanning (battery-scan on)",
+        "battery_idle" => "on battery, idling (scanning paused to save power)",
+        other => other,
+    }
+}
+
 /// Print daemon/treadmill/power state and today's workouts, reading only
 /// SQLite (`daemon_status` + `activity_segments`) and `launchctl` — never
 /// touches the BLE adapter, so it cannot contend with a running daemon for it.
@@ -195,7 +205,8 @@ pub(crate) fn run_status() -> Result<()> {
 
     match &status {
         None => {
-            println!("daemon status: never recorded (fresh install, or the daemon has never run)")
+            println!("daemon status: never recorded (fresh install, or the daemon has never run)");
+            super::battery_scan::print_setting(config::load_scan_on_battery());
         }
         Some(status) => {
             if status.connected {
@@ -258,20 +269,14 @@ pub(crate) fn run_status() -> Result<()> {
                 println!("zone hold: {}", highlight_config("off"));
             }
 
-            let mode_desc = match status.power_mode.as_str() {
-                "ac_scanning" => "on AC power, actively scanning",
-                "battery_idle" => "on battery, idling (scanning paused to save power)",
-                other => other,
-            };
             println!(
-                "power mode: {mode_desc}, since {}",
+                "power mode: {}, since {}",
+                describe_power_mode(&status.power_mode),
                 describe_timestamp(&status.power_mode_since)
             );
+            super::battery_scan::print_setting(config::load_scan_on_battery());
             if status.power_mode == "battery_idle" {
-                println!(
-                    "  exits battery-idle immediately on: AC power restored, or system wake \
-                     (event-driven power hooks, no polling delay — see docs/tasks/006, задача A)"
-                );
+                println!("  resume scanning with AC power, or `tm battery-scan on`");
             }
 
             // Config the daemon currently holds in memory (задача 022): answers
@@ -371,6 +376,14 @@ pub(crate) fn format_secs_short(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describe_power_mode_renders_known_modes_and_preserves_unknown() {
+        assert_eq!(describe_power_mode("ac_scanning"), "on AC power, actively scanning");
+        assert_eq!(describe_power_mode("battery_scanning"), "on battery, scanning (battery-scan on)");
+        assert_eq!(describe_power_mode("battery_idle"), "on battery, idling (scanning paused to save power)");
+        assert_eq!(describe_power_mode("future_mode"), "future_mode");
+    }
 
     #[test]
     fn doctor_report_flags_stale_heartbeat_and_zone_mismatch() {

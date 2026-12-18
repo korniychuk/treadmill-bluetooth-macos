@@ -41,9 +41,11 @@ use core_foundation_sys::base::CFRelease;
 use core_foundation_sys::runloop::{
     CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRun, kCFRunLoopDefaultMode,
 };
+use core_foundation_sys::string::CFStringRef;
 use io_kit_sys::ps::power_sources::{
     IOPSCopyPowerSourcesInfo, IOPSGetProvidingPowerSourceType, IOPSNotificationCreateRunLoopSource,
 };
+use io_kit_sys::ret::{IOReturn, kIOReturnSuccess};
 use io_kit_sys::types::io_connect_t;
 use io_kit_sys::{IONotificationPortGetRunLoopSource, IONotificationPortRef};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -279,6 +281,46 @@ pub fn spawn_power_event_listener() -> UnboundedReceiver<PowerEvent> {
     rx
 }
 
+const K_IOPM_ASSERTION_LEVEL_ON: u32 = 255;
+
+/// Sole owner of one successful IOPMAssertionCreateWithName call.
+pub(crate) struct SleepAssertion {
+    id: u32,
+}
+
+impl SleepAssertion {
+    pub(crate) fn acquire() -> Option<Self> {
+        let kind = CFString::new("PreventUserIdleSystemSleep");
+        let name = CFString::new("treadmill walking session");
+        let mut id = 0;
+        // Safety: both owned strings live through the call and the writable
+        // output matches IOPMAssertionID (uint32_t). Only success grants an ID.
+        let result = unsafe {
+            IOPMAssertionCreateWithName(
+                kind.as_concrete_TypeRef(),
+                K_IOPM_ASSERTION_LEVEL_ON,
+                name.as_concrete_TypeRef(),
+                &mut id,
+            )
+        };
+        if result != kIOReturnSuccess {
+            warn!(result, "IOPMAssertionCreateWithName failed — idle sleep remains possible");
+            return None;
+        }
+        Some(Self { id })
+    }
+}
+
+impl Drop for SleepAssertion {
+    fn drop(&mut self) {
+        // Safety: the ID is owned exclusively by this non-Clone guard.
+        let result = unsafe { IOPMAssertionRelease(self.id) };
+        if result != kIOReturnSuccess {
+            warn!(result, id = self.id, "IOPMAssertionRelease failed");
+        }
+    }
+}
+
 // -- Hand-rolled IOKit bindings not exposed by `io-kit-sys` 0.5 --
 //
 // `io-kit-sys`'s `pwr_mgt` module only carries `IOPM*` constants (verified
@@ -295,6 +337,14 @@ type IOServiceInterestCallback = extern "C" fn(
 );
 
 unsafe extern "C" {
+    fn IOPMAssertionCreateWithName(
+        assertion_type: CFStringRef,
+        level: u32,
+        name: CFStringRef,
+        assertion_id: *mut u32,
+    ) -> IOReturn;
+    fn IOPMAssertionRelease(assertion_id: u32) -> IOReturn;
+
     /// `<IOKit/pwr_mgt/IOPMLib.h>`. Registers for system-wide power
     /// notifications (sleep/wake/shutdown), returning a connection port used
     /// to ack sleep and, together with `notifier`, to deregister later.

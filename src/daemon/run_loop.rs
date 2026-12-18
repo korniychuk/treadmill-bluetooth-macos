@@ -1,6 +1,6 @@
 //! Outer daemon loop: power-idle, scan/connect, scan-wedge recovery (задача 051).
 
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Result, anyhow};
 use btleplug::api::{Central, CentralState};
@@ -9,6 +9,7 @@ use chrono::Utc;
 use tokio::time::sleep;
 use tracing::{error, info, warn};
 
+use super::config::CONFIG_RELOAD_INTERVAL;
 use super::session::stream_with_presence;
 use super::state::{DaemonState, persist_daemon_status};
 use super::watchdog::Watchdog;
@@ -19,6 +20,7 @@ use crate::alacritty_zoom::{
 use crate::config;
 use crate::config_apply::LiveConfig;
 use crate::goals;
+use crate::keep_awake::SleepPrevention;
 use crate::notify;
 use crate::power::{self, PowerEvent};
 use crate::scan;
@@ -34,6 +36,78 @@ const RETRY_DELAY: Duration = Duration::from_secs(5);
 /// never looks stale to `status`. Coarse — this is just a heartbeat, not where
 /// the real work happens.
 const PERSIST_TICK_INTERVAL: Duration = Duration::from_secs(30);
+
+fn should_scan(on_ac: bool, scan_on_battery: bool) -> bool {
+    on_ac || scan_on_battery
+}
+
+/// The power source and discovery preference outlive individual BLE sessions.
+/// This cursor is independent of the connected session's LiveConfig reload.
+pub(super) struct PowerGate {
+    on_ac: bool,
+    scan_on_battery: bool,
+    cfg_mtime: Option<SystemTime>,
+}
+
+impl PowerGate {
+    fn new(on_ac: bool) -> Self {
+        Self {
+            on_ac,
+            cfg_mtime: config::config_mtime(),
+            scan_on_battery: config::load_scan_on_battery(),
+        }
+    }
+
+    fn should_scan(&self) -> bool {
+        should_scan(self.on_ac, self.scan_on_battery)
+    }
+
+    pub(super) fn handle_event(&mut self, event: PowerEvent, state: &mut DaemonState) {
+        self.observe(event, power::is_on_ac_power);
+        self.reconcile(state);
+    }
+
+    fn observe(&mut self, event: PowerEvent, read_ac: impl FnOnce() -> bool) {
+        match event {
+            PowerEvent::AcPowerChanged(on_ac) => self.on_ac = on_ac,
+            PowerEvent::DidWake => {
+                self.on_ac = read_ac();
+                info!(on_ac = self.on_ac, "system woke — refreshed power source");
+            }
+            PowerEvent::WillSleep | PowerEvent::WillPowerOff => {}
+        }
+    }
+
+    pub(super) fn reconcile(&mut self, state: &mut DaemonState) -> bool {
+        self.apply(state, config::config_mtime(), config::load_scan_on_battery)
+    }
+
+    fn apply(
+        &mut self,
+        state: &mut DaemonState,
+        mtime: Option<SystemTime>,
+        load_flag: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.cfg_mtime != mtime {
+            self.cfg_mtime = mtime;
+            self.scan_on_battery = load_flag();
+        }
+        state.set_power_mode(self.on_ac, self.scan_on_battery)
+    }
+
+    fn handle_disconnected_event(
+        &mut self,
+        event: Option<PowerEvent>,
+        state: &mut DaemonState,
+    ) -> Result<()> {
+        let Some(event) = event else {
+            error!("power-event listener channel closed — cannot react to power state anymore");
+            return Err(anyhow!("power-event listener thread died"));
+        };
+        self.handle_event(event, state);
+        Ok(())
+    }
+}
 
 /// Exit code for the fail-fast panic hook — matches Rust's own exit code for
 /// a panicking main thread, distinct from [`WATCHDOG_EXIT_CODE`] (86) and
@@ -221,11 +295,11 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
     // The listener always sends the current AC/battery state as its first
     // event (see `power::spawn_power_event_listener`), so this seeds `on_ac`
     // without a separate synchronous read.
-    let mut on_ac = match power_events.recv().await {
+    let on_ac = match power_events.recv().await {
         Some(PowerEvent::AcPowerChanged(on_ac)) => on_ac,
         Some(other) => {
-            warn!(?other, "unexpected first power event, assuming AC power");
-            true
+            warn!(?other, "unexpected first power event — reading current power source");
+            power::is_on_ac_power()
         }
         None => {
             warn!("power-event channel closed immediately — assuming AC power");
@@ -233,7 +307,9 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
         }
     };
 
-    let mut state = DaemonState::new(on_ac);
+    let mut gate = PowerGate::new(on_ac);
+    let mut keep_awake = SleepPrevention::new();
+    let mut state = DaemonState::with_power(on_ac, gate.scan_on_battery);
     // Seed the loaded-config snapshot so `tm status` shows it even before the
     // first connection/session (задача 022).
     state.set_config(&live_config.goals, live_config.auto_pause);
@@ -245,53 +321,27 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
     let mut scan_recovery = ScanRecovery::default();
 
     loop {
-        if !on_ac {
-            info!("on battery with no active connection — idling until AC power or wake");
-            loop {
+        if gate.reconcile(&mut state) {
+            persist_daemon_status(&state, &store, &watchdog, &mut db_persist_failures);
+        }
+        if !gate.should_scan() {
+            info!("on battery with discovery disabled — going idle");
+            scan::stop_scan_best_effort(recycled_adapter.as_ref().unwrap_or(adapter)).await;
+            let mut config_tick = tokio::time::interval(CONFIG_RELOAD_INTERVAL);
+            while !gate.should_scan() {
                 tokio::select! {
                     biased;
                     event = power_events.recv() => {
-                        match event {
-                            Some(PowerEvent::AcPowerChanged(true)) => {
-                                info!("AC power restored — resuming scanning immediately");
-                                on_ac = true;
-                                state.set_power_mode(true);
-                                state.persist(&store, &watchdog)?;
-                                break;
-                            }
-                            Some(PowerEvent::DidWake) => {
-                                // Re-check rather than assume: waking doesn't
-                                // imply AC, just that it's worth looking again.
-                                let now_on_ac = power::is_on_ac_power();
-                                info!(on_ac = now_on_ac, "system woke while idle — re-checked power state");
-                                on_ac = now_on_ac;
-                                state.set_power_mode(now_on_ac);
-                                state.persist(&store, &watchdog)?;
-                                if now_on_ac {
-                                    break;
-                                }
-                            }
-                            Some(PowerEvent::AcPowerChanged(false)) => {
-                                // Duplicate/no-op: already idling on battery.
-                            }
-                            Some(PowerEvent::WillSleep) => {
-                                info!("system will sleep while idle (no active session)");
-                                state.persist(&store, &watchdog)?;
-                            }
-                            Some(PowerEvent::WillPowerOff) => {
-                                info!("system will power off while idle — no active session to close");
-                                state.persist(&store, &watchdog)?;
-                            }
-                            None => {
-                                error!("power-event listener channel closed — cannot react to power state anymore");
-                                return Err(anyhow!("power-event listener thread died"));
-                            }
+                        gate.handle_disconnected_event(event, &mut state)?;
+                    }
+                    _ = config_tick.tick() => {
+                        if !gate.reconcile(&mut state) {
+                            continue;
                         }
                     }
-                    _ = persist_tick.tick() => {
-                        persist_daemon_status(&state, &store, &watchdog, &mut db_persist_failures);
-                    }
+                    _ = persist_tick.tick() => {}
                 }
+                persist_daemon_status(&state, &store, &watchdog, &mut db_persist_failures);
             }
             continue;
         }
@@ -304,32 +354,8 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
         tokio::select! {
             biased;
             event = power_events.recv() => {
-                match event {
-                    Some(PowerEvent::AcPowerChanged(false)) => {
-                        info!("switched to battery with no active connection — going idle");
-                        on_ac = false;
-                        state.set_power_mode(false);
-                        state.persist(&store, &watchdog)?;
-                    }
-                    Some(PowerEvent::AcPowerChanged(true)) => {
-                        // Already scanning on AC — nothing to do.
-                    }
-                    Some(PowerEvent::DidWake) => {
-                        info!("system woke — scan loop already active, will retry immediately");
-                    }
-                    Some(PowerEvent::WillSleep) => {
-                        info!("system will sleep (no active session)");
-                        state.persist(&store, &watchdog)?;
-                    }
-                    Some(PowerEvent::WillPowerOff) => {
-                        info!("system will power off — no active session to close");
-                        state.persist(&store, &watchdog)?;
-                    }
-                    None => {
-                        error!("power-event listener channel closed — cannot react to power state anymore");
-                        return Err(anyhow!("power-event listener thread died"));
-                    }
-                }
+                gate.handle_disconnected_event(event, &mut state)?;
+                persist_daemon_status(&state, &store, &watchdog, &mut db_persist_failures);
             }
             _ = persist_tick.tick() => {
                 persist_daemon_status(&state, &store, &watchdog, &mut db_persist_failures);
@@ -343,20 +369,24 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
                         state.last_connected_at = Some(Utc::now().to_rfc3339());
                         state.persist(&store, &watchdog)?;
 
-                        if let Err(err) = stream_with_presence(
+                        keep_awake.on_connect(Instant::now());
+                        let stream_result = stream_with_presence(
                             &active_adapter,
                             &peripheral,
                             &mut power_events,
                             &mut store,
                             &mut state,
                             &watchdog,
-                            &mut on_ac,
+                            &mut gate,
+                            &mut keep_awake,
                             &mut live_config,
                             &zoom,
                             &mut db_persist_failures,
                         )
-                        .await
-                        {
+                        .await;
+                        // Includes subscription failures and every early return.
+                        keep_awake.on_session_end(Instant::now());
+                        if let Err(err) = stream_result {
                             warn!(%err, "presence stream ended with an error");
                         }
                         // Streaming is over (by any exit path). Lift the tight
@@ -371,6 +401,7 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
                         notify::treadmill_lost();
                         zoom.set_active(false);
                         state.connected = false;
+                        gate.reconcile(&mut state);
                         state.presence_state = None;
                         state.last_disconnected_at = Some(Utc::now().to_rfc3339());
                         // The HR link (if any) was torn down inside
@@ -493,6 +524,60 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_scan_on_ac_or_opted_in_battery() {
+        assert!(should_scan(true, false));
+        assert!(!should_scan(false, false));
+        assert!(should_scan(false, true));
+        assert!(should_scan(true, true));
+    }
+
+    #[test]
+    fn power_gate_tracks_ac_restored_before_flag_off() {
+        let mut gate = PowerGate {
+            on_ac: false,
+            scan_on_battery: false,
+            cfg_mtime: None,
+        };
+        let mut state = DaemonState::with_power(false, false);
+        let edit = Some(SystemTime::UNIX_EPOCH);
+        assert!(!gate.should_scan());
+        assert_eq!(state.power_mode, "battery_idle");
+
+        assert!(gate.apply(&mut state, edit, || true));
+        assert!(gate.should_scan());
+        assert_eq!(state.power_mode, "battery_scanning");
+
+        gate.observe(PowerEvent::AcPowerChanged(true), || unreachable!());
+        gate.apply(&mut state, edit, || panic!("unchanged config reloaded"));
+        let restored_mode = state.power_mode;
+        gate.apply(&mut state, None, || false);
+        assert!(gate.should_scan());
+        assert_eq!(restored_mode, "ac_scanning");
+        assert_eq!(state.power_mode, "ac_scanning");
+
+        gate.observe(PowerEvent::AcPowerChanged(false), || unreachable!());
+        gate.apply(&mut state, edit, || true);
+        assert!(gate.should_scan());
+        assert_eq!(state.power_mode, "battery_scanning");
+        gate.apply(&mut state, None, || false);
+        assert!(!gate.should_scan());
+        assert_eq!(state.power_mode, "battery_idle");
+    }
+
+    #[test]
+    fn power_gate_refreshes_source_on_wake() {
+        let mut gate = PowerGate {
+            on_ac: true,
+            scan_on_battery: false,
+            cfg_mtime: None,
+        };
+        gate.observe(PowerEvent::DidWake, || false);
+        assert!(!gate.should_scan());
+        gate.observe(PowerEvent::DidWake, || true);
+        assert!(gate.should_scan());
+    }
 
     // --- задача 051 / backlog 009: scan recovery streak + panic payload ---
 

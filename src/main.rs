@@ -20,6 +20,7 @@ mod ftms;
 mod goals;
 mod hr;
 mod hr_session;
+mod keep_awake;
 mod led;
 mod logger;
 mod notify;
@@ -202,6 +203,11 @@ enum Commands {
         #[command(subcommand)]
         action: Option<commands::alacritty_zoom::ZoomAction>,
     },
+    /// Set or show treadmill discovery on battery (default off). No BLE.
+    BatteryScan {
+        #[command(subcommand)]
+        action: Option<commands::battery_scan::BatteryScanAction>,
+    },
     /// Toggle the live belt-speed field in `tm widget` (задача 029): `on`/
     /// `off`, or no sub-action to print the current setting. Not `speed` —
     /// that command already sets the belt's *target* speed via the Control
@@ -353,6 +359,9 @@ async fn main() -> Result<()> {
     if let Commands::AlacrittyZoom { action } = command {
         return commands::alacritty_zoom::run_zoom(action).await;
     }
+    if let Commands::BatteryScan { action } = command {
+        return commands::battery_scan::run_battery_scan(action);
+    }
     if let Commands::SpeedWidget { action } = command {
         return run_speed_widget(action);
     }
@@ -405,6 +414,7 @@ async fn main() -> Result<()> {
         | Commands::DefaultSpeed
         | Commands::Zone { .. }
         | Commands::AlacrittyZoom { .. }
+        | Commands::BatteryScan { .. }
         | Commands::SpeedWidget { .. }
         | Commands::Start { .. }
         | Commands::Stop

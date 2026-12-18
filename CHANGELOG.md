@@ -6,6 +6,20 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tm battery-scan [on|off]` controls treadmill discovery while unplugged.
+  The daemon reloads `scan_on_battery` (default `false`) automatically and
+  `tm status` shows the setting and power mode.
+- The daemon prevents idle system sleep during walks on AC and battery.
+  Credited steps extend a ten-minute grace period while connected.
+
+### Fixed
+
+- Config toggles now replace top-level keys with any spacing around `=`
+  without creating duplicate TOML entries.
+- The daemon stops the native BLE scan when entering battery idle mode.
+
 ## [0.5.0] — 2026-09-18
 
 ### Added

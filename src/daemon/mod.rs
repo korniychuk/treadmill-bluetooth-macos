@@ -25,8 +25,9 @@
 //! ## Power/sleep hooks (incident 2026-07-05, see `docs/tasks/006-...md`)
 //!
 //! Idle scanning (treadmill not currently found) is skipped while the laptop
-//! is on battery, but this is now driven by [`crate::power::spawn_power_event_listener`]
-//! (native IOKit notifications) instead of a `pmset` poll: a live incident
+//! is on battery unless `scan_on_battery` is enabled. The daemon stops native
+//! discovery on idle entry. [`crate::power::spawn_power_event_listener`]
+//! delivers native IOKit notifications in place of a `pmset` poll. A live incident
 //! showed the old poll loop silently stuck in the "on battery" branch for
 //! 10+ hours while the machine was actually on AC power the whole time, with
 //! no external signal that anything was wrong. The event-driven version

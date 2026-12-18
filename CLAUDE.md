@@ -39,6 +39,9 @@ When to delegate is in the global instructions, section "Coding-Agent Executor";
   initialization failure disables only zoom. CLI status never waits for the lock.
 - `src/main.rs` — точка входа и CLI (`scan` | `connect` | `daemon` | `stats` | ...).
 - `src/scan.rs` — обнаружение адаптера, скан, подключение, подписка на нотификации.
+  On every battery idle entry, `stop_scan_best_effort` stops native discovery
+  with a `CONNECT_TIMEOUT` bound. Cancelling the scan future alone leaves
+  CoreBluetooth scanning. Successful connects keep the existing discovery path.
 - `src/ftms.rs` — константы Fitness Machine Service (`0x1826`) и парсинг Treadmill Data (`0x2ACD`).
 - `src/hr.rs` — константы Heart Rate Service (`0x180D`) и парсинг Heart Rate
   Measurement (`0x2A37`, задача 025): u8/u16 bpm, sensor-contact флаги, RR-интервалы
@@ -205,8 +208,21 @@ When to delegate is in the global instructions, section "Coding-Agent Executor";
   `streaming`). Смешивать их нельзя: надетый Polar шлёт ~1 кадр/с, и общий
   `touch()` держал бы тайт-порог вечно свежим (симптом задачи 031 — залипший
   `connected` после выключения дорожки).
-- `src/power.rs` — детекция AC-питания (`pmset -g batt`); на батарее и без
-  подключённой дорожки демон не сканирует, чтобы не сажать аккумулятор.
+- `src/power.rs` — IOKit power source and sleep notifications, plus the RAII
+  `SleepAssertion` for `PreventUserIdleSystemSleep` (06a).
+- `src/daemon/run_loop.rs` — `PowerGate` records both AC polarities, refreshes
+  the real source on wake and independently watches config mtime. Reconcile
+  at loop top, power events and idle/connected config ticks. Only
+  `should_scan(on_ac, scan_on_battery)` gates discovery. Power changes leave
+  active sessions connected. `tm status` describes `ac_scanning`,
+  `battery_scanning` and `battery_idle`.
+- `src/keep_awake.rs` — `KeepAwake` grants one initial connection credit,
+  re-armed only by credited steps. `SleepPrevention` lives across sessions
+  in the outer loop and releases the assertion before treadmill disconnect.
+  The exclusive 10-minute grace applies on AC and battery. Evaluate on
+  connect, positive walking credits, a 30 s session tick and session end.
+- `src/config/scan_on_battery.rs` and `src/commands/battery_scan.rs` — load
+  and edit the opt-in battery discovery flag without opening BLE.
 - `src/notify.rs` — нативные macOS-уведомления (`mac-notification-sys`,
   чистый Rust, без Swift в рантайме) с иконкой и именем "Treadmill";
   toast'ы presence/goal, компактный форматтер длительности `humanize_short`.
@@ -315,11 +331,15 @@ When to delegate is in the global instructions, section "Coding-Agent Executor";
 | Treadmill telemetry | decoded `0x2ACD` | `connected`, `touch_telemetry`, widget speed | `TreadmillLink` |
 | HR BLE link | stream open | reconnect / battery | `HrSession` |
 | HR body contact | meaningful bpm | `hr_samples`, widget ♥, zone bpm input | `HrSession` (отдельно от link) |
+| Credited steps | Positive walking credit persisted | Idle sleep prevention | `KeepAwake` across sessions |
 | Config intent | `enabled` flags | phase machines (zone, auto-pause) | `ZoneSession` / `AutoPause` (+ `config_apply`) |
 
 Правила: absolute `sleep_until` для silence в `select!` (не relative `timeout`);
 `hr_connected=false` ⇒ `last_bpm=None`; Zone Hold bpm только если sample fresh
 (≤15s). Диагностика: `tm doctor`.
+Construct intervals once outside each `select!` loop, including the idle
+config and connected keep-awake ticks. Check scan policy between attempts
+so a config tick never cancels an in-flight scan.
 
 ### Ops: BLE scan wedged (`start filtered BLE scan`)
 
@@ -376,6 +396,7 @@ cargo run -- default-speed  # показать расчётную дефолтн
 cargo run -- hr        # диагностика: подключиться к HR-датчику, печатать заряд + live bpm (docs/tasks/025,026)
 cargo run -- zone      # Zone Hold: статус (без аргумента) или on/off/setup/limits/target/list/add/edit/remove/mode (docs/tasks/027)
 cargo run -- alacritty-zoom  # status/probe; on | off | pt <value> | preview | reset (docs/tasks/062)
+cargo run -- battery-scan [on|off]  # show or change discovery on battery (06a, no BLE)
 cargo run -- speed-widget  # показ живой скорости в виджете: статус (без аргумента) или on/off (docs/tasks/029)
 cargo run -- start [--speed <kmh>] / stop / toggle  # лента через очередь демона (toggle = задача 063)
 cargo run -- speed <kmh|up|down>    # абсолютная цель или ±0.1 relative (задача 063)
@@ -421,7 +442,7 @@ Zone Hold) — **per-user**, живёт **не в этом
 `config.json`/`goals.json`) — ради комментариев: дефолты в примере видны
 закомментированными строками. Формат — см. `config/config.example.toml`:
 `goals = [8000, 10000, 12000]` + опциональные `workout_gap_minutes` /
-`auto_pause_minutes` / `show_speed` / `led_on_connect` /
+`auto_pause_minutes` / `scan_on_battery` / `show_speed` / `led_on_connect` /
 `alacritty_zoom` / `alacritty_zoom_pt` / `[zone_hold]` (задача 027, см.
 `src/zone_hold/` выше — секцию обычно пишет `tm zone on`/`setup`, не
 руки). Опциональный
@@ -446,6 +467,13 @@ Use `tm alacritty-zoom on|off`, `pt <value>`, `preview`, or `reset`; hot reload
 updates the active session within 5 s, and `off` restores fonts directly. Manual
 ⌘=/⌘- blocks automation until ⌘0. Only `font.size` is overwritten: other runtime
 keys survive, but the restored base remains pinned until Alacritty restarts.
+
+`scan_on_battery` (default `false`) allows discovery while unplugged.
+`tm battery-scan on` resumes scanning within 5 s while idle. `off` returns
+to battery idle at the next scan boundary (~30 s). The setting costs extra
+battery when enabled. It does not wake a sleeping Mac or prevent forced
+lid-close sleep. Walking sleep protection requires no config key.
+
 Резолвинг (задача 023, один путь): env `TREADMILL_CONFIG` →
 `$HOME/.config/.../config.toml` → вшитые дефолты `[8000,10000,12000]` (JSON- и
 legacy-env-фолбэки задачи 021 убраны). Нет файла — норма (INFO + дефолты); битый

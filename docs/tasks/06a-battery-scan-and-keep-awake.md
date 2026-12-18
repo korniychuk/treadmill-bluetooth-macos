@@ -1,6 +1,6 @@
 # 06a — Scan on battery (`tm battery-scan`) + keep the Mac awake while walking
 
-> **Status: open** (2026-12-18). **Class:** feature · **Priority:** high (lost walks).
+> **Status: implemented, live acceptance pending** (2026-12-18). **Class:** feature · **Priority:** high (lost walks).
 > **Profile:** J2 V3 R2 P2 S1 — two daemon components (power gating in the run
 > loop, an IOKit sleep assertion owned across sessions) on the live daemon path;
 > decisive acceptance needs battery power, the real treadmill and macOS sleep.
@@ -13,6 +13,14 @@
 > [017](017-hot-reload-goals-config.md) (config hot reload),
 > [023](023-migrate-config-to-toml.md) (TOML config),
 > [029](029-speed-widget-display.md) (`upsert_top_level_key` + toggle CLI pattern).
+
+## Implementation note
+
+The daemon now reconciles discovery policy through `PowerGate`, stops native
+scans on battery idle entry and keeps a single `SleepPrevention` owner across
+sessions. Step evidence follows successful walking credits. The CLI, status
+and whitespace-tolerant config edits are in place. Battery, treadmill and
+clamshell checks remain with the operator after integration.
 
 ## Incident (2026-12-17/18, evidence for every decision below)
 
