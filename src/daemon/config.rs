@@ -41,6 +41,12 @@ pub(super) fn execute_config_effects(
                     "goals config changed on disk — reloaded without a daemon restart"
                 );
             }
+            ConfigEffect::StepRemindersChanged => {
+                info!(
+                    count = config.step_reminders.len(),
+                    "step reminders config changed on disk and reloaded"
+                );
+            }
             ConfigEffect::AutoPauseChanged => {
                 info!(
                     auto_pause = ?config.auto_pause,

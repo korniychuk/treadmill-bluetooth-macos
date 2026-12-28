@@ -95,7 +95,7 @@ pub fn humanize_short(d: Duration) -> String {
 
 /// Group an integer with thousands separators: `12000` → `12,000`. Kept local
 /// (no locale crate) since it is only ever applied to small step counts.
-fn group_thousands(value: i64) -> String {
+pub(crate) fn group_thousands(value: i64) -> String {
     let digits = value.unsigned_abs().to_string();
     let len = digits.len();
     let mut grouped = String::with_capacity(len + len / 3);
@@ -201,6 +201,10 @@ pub fn default_speed_applied(from_kmh: f32, to_kmh: f32) {
 /// Fired when the operator's explicit start speed is applied after countdown.
 pub fn start_speed_applied(to_kmh: f32) {
     toast("Treadmill", &format!("Started at {to_kmh:.1} km/h"));
+}
+
+pub fn step_reminder(body: &str) {
+    toast_full("Treadmill", None, body, Some("Ping"));
 }
 
 /// Celebrate crossing a daily step goal, graduated by `tier` (задача 011):

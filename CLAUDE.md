@@ -230,6 +230,8 @@ When to delegate is in the global instructions, section "Coding-Agent Executor";
   из `config.toml` (TOML, задача 023), присвоение tier'ов (1–3), чистая
   функция «какие пороги праздновать сейчас». Path/mtime файла — в
   `src/config/file.rs`.
+- `src/step_reminders.rs` loads recurring reminder blocks and detects daily
+  step milestones crossed by a credit. The daemon renders and sends the toast.
 - `src/config/` — per-user TOML-слой (задача 023): `file.rs` (path/symlink/
   mtime/`write_atomic`/`read_config_value`/`upsert_top_level_key`) + один
   файл на top-level ключ. `load_workout_gap_minutes()` (`workout_gap.rs`) —
@@ -473,6 +475,10 @@ keys survive, but the restored base remains pinned until Alacritty restarts.
 to battery idle at the next scan boundary (~30 s). The setting costs extra
 battery when enabled. It does not wake a sleeping Mac or prevent forced
 lid-close sleep. Walking sleep protection requires no config key.
+
+`[[step_reminders]]` is an optional array of recurring daily step reminders.
+Each block accepts `start_steps`, `every_steps`, `text`, and optional `enabled`.
+The daemon reloads the list while connected.
 
 Резолвинг (задача 023, один путь): env `TREADMILL_CONFIG` →
 `$HOME/.config/.../config.toml` → вшитые дефолты `[8000,10000,12000]` (JSON- и

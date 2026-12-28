@@ -1,11 +1,11 @@
 //! Connected-session select! loop: thin wiring over session structs (задача 053).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use btleplug::api::Peripheral as _;
 use btleplug::platform::{Adapter, Peripheral};
-use chrono::{Local, Utc};
+use chrono::{DateTime, Local, Utc};
 use futures::StreamExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::{error, info, warn};
@@ -45,7 +45,8 @@ use crate::power::PowerEvent;
 use crate::presence::PresenceState;
 use crate::scan;
 use crate::speed::CentiKmh;
-use crate::store::Store;
+use crate::step_reminders::{StepReminder, crossed_milestone};
+use crate::store::{DailyStats, Store};
 use crate::treadmill_link::{NOTIFICATION_TIMEOUT, TreadmillLink};
 use crate::zone_session::{self, ZH_BPM_MAX_AGE, ZoneSession};
 
@@ -506,7 +507,8 @@ pub(super) async fn stream_with_presence(
                 // Credit this sample. `Utc::now()` matches the timestamp already
                 // stored on the raw sample above (same loop iteration), which is
                 // exactly what the offline replay feeds back — see `docs/tasks/015`.
-                accumulator.credit(store, Utc::now(), deltas)?;
+                let credited_at = Utc::now();
+                accumulator.credit(store, credited_at, deltas)?;
                 // Daily totals can only have grown when a step was actually
                 // credited, so gate the goal check on that to avoid a query
                 // every idle second.
@@ -514,6 +516,7 @@ pub(super) async fn stream_with_presence(
                     // credit_or_hold discards even positive deltas outside Walking.
                     if accumulator.state() == PresenceState::Walking {
                         keep_awake.on_steps(Instant::now());
+                        fire_step_reminders(store, &config.step_reminders, credited_at, deltas.steps);
                     }
                     celebrate_reached_goals(store, &config.goals)?;
                 }
@@ -741,4 +744,113 @@ fn celebrate_reached_goals(store: &Store, step_goals: &[Goal]) -> Result<()> {
         store.mark_goal_celebrated(&today, goal.threshold)?;
     }
     Ok(())
+}
+
+fn fire_step_reminders(
+    store: &Store,
+    reminders: &[StepReminder],
+    credited_at: DateTime<Utc>,
+    delta_steps: i64,
+) {
+    match step_reminder_bodies(store, reminders, credited_at, delta_steps, PresenceState::Walking) {
+        Ok(bodies) => {
+            for body in bodies {
+                info!(%credited_at, delta_steps, "daily step reminder fired");
+                notify::step_reminder(&body);
+            }
+        }
+        Err(error) => {
+            warn!(%error, %credited_at, delta_steps, "step reminders: could not read credited daily totals");
+        }
+    }
+}
+
+fn step_reminder_bodies(
+    store: &Store,
+    reminders: &[StepReminder],
+    credited_at: DateTime<Utc>,
+    delta_steps: i64,
+    presence: PresenceState,
+) -> Result<Vec<String>> {
+    if reminders.is_empty() || delta_steps <= 0 || presence != PresenceState::Walking {
+        return Ok(Vec::new());
+    }
+    let date = credited_at.with_timezone(&Local).format("%Y-%m-%d").to_string();
+    let stats = store.stats_for(&date)?
+        .ok_or_else(|| anyhow!("expected daily totals for credited date {date}"))?;
+    Ok(reminders.iter().filter_map(|reminder| {
+        let milestone = crossed_milestone(reminder, stats.steps, delta_steps)?;
+        Some(render_text(&reminder.text, milestone, &stats))
+    }).collect())
+}
+
+fn render_text(text: &str, milestone: i64, stats: &DailyStats) -> String {
+    text.replace("{steps}", &notify::group_thousands(milestone))
+        .replace("{distance}", &format!("{:.2} km", stats.distance_m as f64 / 1000.0))
+        .replace("{time}", &notify::humanize_short(Duration::from_secs(stats.walking_time_s.max(0) as u64)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeDelta, TimeZone};
+
+    const START: i64 = 6000;
+
+    fn reminder() -> StepReminder {
+        StepReminder {
+            start_steps: START,
+            every_steps: 1000,
+            text: "{steps}".to_owned(),
+        }
+    }
+
+    fn memory_store() -> Store {
+        Store::open_at(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    #[test]
+    fn discarded_steps_outside_walking_do_not_repeat_milestone() {
+        let mut store = memory_store();
+        let credited_at = Utc.with_ymd_and_hms(2020, 6, 15, 12, 0, 0).unwrap();
+        store.credit_activity(START, 0, 0, credited_at, None).unwrap();
+        let reminders = [reminder()];
+        for presence in [PresenceState::AwayWhileRunning, PresenceState::Paused, PresenceState::Unknown] {
+            let bodies = step_reminder_bodies(&store, &reminders, credited_at, 1, presence).unwrap();
+            assert!(bodies.is_empty(), "{presence:?}: {bodies:?}");
+        }
+    }
+
+    #[test]
+    fn reminder_uses_credit_date_at_local_midnight() {
+        let mut store = memory_store();
+        let credited_at = Local.with_ymd_and_hms(2020, 6, 15, 23, 59, 59).unwrap().to_utc();
+        store.credit_activity(START, 0, 0, credited_at, None).unwrap();
+        let after_midnight = credited_at + TimeDelta::seconds(1);
+        store.credit_activity(1, 0, 0, after_midnight, None).unwrap();
+
+        let result = step_reminder_bodies(&store, &[reminder()], credited_at, 1, PresenceState::Walking);
+        assert!(matches!(&result, Ok(bodies) if bodies == &["6,000"]), "{result:?}");
+    }
+
+    #[test]
+    fn no_reminders_skip_daily_totals_lookup() {
+        let store = memory_store();
+        let bodies = step_reminder_bodies(&store, &[], Utc::now(), 1, PresenceState::Walking).unwrap();
+        assert!(bodies.is_empty());
+    }
+
+    #[test]
+    fn renders_milestone_and_daily_totals_preserving_newlines_and_unknown_variables() {
+        let stats = DailyStats {
+            steps: 7002,
+            distance_m: 3920,
+            walking_time_s: 78 * 60,
+            ..DailyStats::default()
+        };
+        assert_eq!(
+            render_text("🦘 Сделай три выпрыжки!\n👟 Сделано {steps} шагов · {distance} · {time} · {foo}", 7000, &stats),
+            "🦘 Сделай три выпрыжки!\n👟 Сделано 7,000 шагов · 3.92 km · 1h18m · {foo}"
+        );
+    }
 }

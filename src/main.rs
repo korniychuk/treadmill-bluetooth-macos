@@ -31,6 +31,7 @@ mod recompute_hr;
 mod scan;
 mod sniff;
 mod speed;
+mod step_reminders;
 mod store;
 mod treadmill_link;
 mod widget;

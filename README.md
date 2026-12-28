@@ -228,6 +228,23 @@ and releases the assertion when the session ends. The display can still sleep.
 Wake the Mac before starting a walk. Closing the lid without an external
 display still forces sleep.
 
+Add a `[[step_reminders]]` block after the top-level keys to get a macOS
+notification with a Ping sound after reaching a daily step milestone while
+walking. This example starts at 6,000 steps and repeats every 1,000 steps.
+
+```toml
+[[step_reminders]]
+enabled = true
+start_steps = 6000
+every_steps = 1000
+text = "🦘 Сделай три выпрыжки!\n👟 Сделано {steps} шагов"
+```
+
+Use `{steps}` for the milestone (`7,000`), `{distance}` for today's distance
+(`3.92 km`), and `{time}` for today's walking time (`1h18m`). Use `\n` for a
+line break. Repeat the block for independent reminders. Each block is enabled
+by default. Set `enabled = false` to mute it. Edits apply to future crossings.
+
 Edits are **hot-reloaded** by the daemon within ~5s while it is connected to the
 treadmill (see [`docs/tasks/017`](./docs/tasks/017-hot-reload-goals-config.md)).
 A missing file is fine (built-in defaults `[8000, 10000, 12000]`); a malformed

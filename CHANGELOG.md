@@ -6,6 +6,12 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Configure recurring daily step reminders with `[[step_reminders]]`. Native
+  notifications support custom text, line breaks, and step milestone, distance,
+  and walking time variables. The daemon reloads edits while connected.
+
 ## [0.6.0] — 2026-12-18
 
 ### Added

@@ -12,12 +12,14 @@ use crate::alacritty_zoom::ZoomConfig;
 use crate::config;
 use crate::goals::{self, Goal};
 use crate::led::LedState;
+use crate::step_reminders::{self, StepReminder};
 use crate::zone_hold::{self, ZoneHoldConfig};
 
 /// The hot-reloadable config values (moved from `daemon.rs` verbatim).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveConfig {
     pub goals: Vec<Goal>,
+    pub step_reminders: Vec<StepReminder>,
     pub auto_pause: Option<Duration>,
     pub zone_hold: ZoneHoldConfig,
     /// Strip state to write on the next treadmill connect (задача 059).
@@ -34,6 +36,7 @@ pub struct LiveConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigDelta {
     pub goals: Option<Vec<Goal>>,
+    pub step_reminders: Option<Vec<StepReminder>>,
     pub auto_pause: Option<Option<Duration>>,
     pub zone_hold: Option<ZoneHoldConfig>,
     pub led_on_connect: Option<Option<LedState>>,
@@ -46,6 +49,7 @@ impl ConfigDelta {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.goals.is_none()
+            && self.step_reminders.is_none()
             && self.auto_pause.is_none()
             && self.zone_hold.is_none()
             && self.led_on_connect.is_none()
@@ -87,6 +91,8 @@ pub enum DisengageReason {
 pub enum ConfigEffect {
     /// Goals list changed — executor logs old→new and uses the new list.
     GoalsChanged,
+    /// Step reminder list changed; subsequent credits use the new list.
+    StepRemindersChanged,
     /// Auto-pause threshold changed — executor logs old→new.
     AutoPauseChanged,
     /// Zone Hold must stop driving the belt NOW (enabled ↓, or target zone
@@ -124,6 +130,8 @@ pub fn diff(old: &LiveConfig, new: &LiveConfig) -> ConfigDelta {
         } else {
             None
         },
+        step_reminders: (old.step_reminders != new.step_reminders)
+            .then(|| new.step_reminders.clone()),
         auto_pause: if old.auto_pause != new.auto_pause {
             Some(new.auto_pause)
         } else {
@@ -158,6 +166,7 @@ pub fn reload_if_changed(
     *last_mtime = now_mtime;
     let loaded = LiveConfig {
         goals: goals::load_goals(),
+        step_reminders: step_reminders::load_step_reminders(),
         auto_pause: config::load_auto_pause(),
         zone_hold: zone_hold::load_zone_hold_config(),
         led_on_connect: config::load_led_on_connect(),
@@ -185,6 +194,11 @@ pub fn apply_config(
     if let Some(goals) = delta.goals {
         config.goals = goals;
         effects.push(ConfigEffect::GoalsChanged);
+    }
+
+    if let Some(reminders) = delta.step_reminders {
+        config.step_reminders = reminders;
+        effects.push(ConfigEffect::StepRemindersChanged);
     }
 
     if let Some(auto_pause) = delta.auto_pause {
@@ -326,7 +340,7 @@ fn push_zone_effects(
 fn effect_rank(effect: &ConfigEffect) -> u8 {
     match effect {
         ConfigEffect::ZoneDisengage(_) => 0,
-        ConfigEffect::GoalsChanged => 1,
+        ConfigEffect::GoalsChanged | ConfigEffect::StepRemindersChanged => 1,
         ConfigEffect::AutoPauseChanged => 2,
         ConfigEffect::LedOnConnectChanged | ConfigEffect::AlacrittyZoomChanged => 3,
         ConfigEffect::ZoneConfigChanged { .. } => 4,
@@ -352,6 +366,7 @@ mod tests {
     fn live(zh: ZoneHoldConfig) -> LiveConfig {
         LiveConfig {
             goals: goals(&[8000, 10000, 12000]),
+            step_reminders: Vec::new(),
             auto_pause: Some(Duration::from_secs(5 * 60)),
             zone_hold: zh,
             led_on_connect: None,
@@ -368,6 +383,32 @@ mod tests {
 
     fn snap(phase: PhaseKind, walking: bool) -> SessionSnapshot {
         SessionSnapshot { phase, walking }
+    }
+
+    #[test]
+    fn step_reminder_hot_reload_changes_removes_and_restores_the_list() {
+        let mut current = live(zh_enabled());
+        let original = StepReminder {
+            start_steps: 6000,
+            every_steps: 1000,
+            text: "Stretch".to_owned(),
+        };
+        current.step_reminders = vec![original.clone()];
+        let updated = StepReminder {
+            every_steps: 2000,
+            ..original.clone()
+        };
+        for list in [vec![updated], Vec::new(), vec![original]] {
+            let mut loaded = current.clone();
+            loaded.step_reminders = list.clone();
+            let delta = diff(&current, &loaded);
+            assert!(!delta.is_empty());
+            assert_eq!(delta.step_reminders.as_ref(), Some(&list));
+            let effects = apply_config(&mut current, delta, &snap(PhaseKind::Off, true));
+            assert_eq!(effects, [ConfigEffect::StepRemindersChanged]);
+            assert_eq!(current.step_reminders, list);
+            assert!(diff(&current, &loaded).is_empty());
+        }
     }
 
     // --- matrix (задача 052) -------------------------------------------------
@@ -664,6 +705,7 @@ mod tests {
             let new_auto_pause = Some(Duration::from_secs(3 * 60));
             let delta = match case.extra {
                 ExtraDelta::None => ConfigDelta {
+                    step_reminders: None,
                     goals: None,
                     auto_pause: None,
                     zone_hold: if old_zh_ne(&config.zone_hold, &new_zh) {
@@ -675,6 +717,7 @@ mod tests {
                     alacritty_zoom: None,
                 },
                 ExtraDelta::Goals => ConfigDelta {
+                    step_reminders: None,
                     goals: Some(new_goals.clone()),
                     auto_pause: None,
                     zone_hold: None,
@@ -682,6 +725,7 @@ mod tests {
                     alacritty_zoom: None,
                 },
                 ExtraDelta::AutoPause => ConfigDelta {
+                    step_reminders: None,
                     goals: None,
                     auto_pause: Some(new_auto_pause),
                     zone_hold: None,
@@ -741,6 +785,7 @@ mod tests {
         let effects = apply_config(
             &mut config,
             ConfigDelta {
+                step_reminders: None,
                 goals: None,
                 auto_pause: None,
                 zone_hold: Some(new_zh.clone()),
@@ -844,6 +889,7 @@ mod tests {
         let effects = apply_config(
             &mut config,
             ConfigDelta {
+                step_reminders: None,
                 goals: None,
                 auto_pause: None,
                 zone_hold: Some(new_zh),
@@ -915,6 +961,7 @@ mod tests {
         let effects = apply_config(
             &mut config,
             ConfigDelta {
+                step_reminders: None,
                 goals: Some(goals(&[1000])),
                 auto_pause: Some(None),
                 zone_hold: Some(new_zh),
@@ -941,6 +988,7 @@ mod tests {
         let effects = apply_config(
             &mut config,
             ConfigDelta {
+                step_reminders: None,
                 goals: Some(goals(&[1000])),
                 auto_pause: Some(None),
                 zone_hold: Some(new_zh),
@@ -965,6 +1013,7 @@ mod tests {
         let effects = apply_config(
             &mut config,
             ConfigDelta {
+                step_reminders: None,
                 goals: None,
                 auto_pause: None,
                 zone_hold: None,
@@ -979,6 +1028,7 @@ mod tests {
         let effects = apply_config(
             &mut config,
             ConfigDelta {
+                step_reminders: None,
                 goals: None,
                 auto_pause: None,
                 zone_hold: None,

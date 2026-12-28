@@ -24,6 +24,7 @@ use crate::keep_awake::SleepPrevention;
 use crate::notify;
 use crate::power::{self, PowerEvent};
 use crate::scan;
+use crate::step_reminders;
 use crate::store::Store;
 use crate::zone_hold;
 
@@ -260,6 +261,7 @@ pub async fn run(adapter: &Adapter) -> Result<()> {
     // snapshot in sync (задачи 020/022). `auto_pause` is `None` when disabled.
     let mut live_config = LiveConfig {
         goals: goals::load_goals(),
+        step_reminders: step_reminders::load_step_reminders(),
         auto_pause: config::load_auto_pause(),
         zone_hold: zone_hold::load_zone_hold_config(),
         led_on_connect: config::load_led_on_connect(),

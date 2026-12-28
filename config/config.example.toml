@@ -43,6 +43,16 @@ goals = [8000, 10000, 12000]
 # alacritty_zoom = false
 # alacritty_zoom_pt = 0.625
 
+# Optional step reminders use credited daily steps while walking.
+# Repeat the block for independent reminders. Set enabled = false to mute one.
+# {steps} is the milestone (7,000), {distance} is today's distance (3.92 km),
+# and {time} is today's walking time (1h18m). Use \n for a new line.
+# [[step_reminders]]
+# enabled = true
+# start_steps = 6000
+# every_steps = 1000
+# text = "🦘 Сделай три выпрыжки!\n👟 Сделано {steps} шагов"
+
 # Zone Hold (задача 027): closed-loop mode that auto-adjusts belt speed off a
 # worn heart-rate sensor (задача 025) to hold a target heart-rate zone during
 # desk walking. Off by default — turn it on with `tm zone on` (interactive
