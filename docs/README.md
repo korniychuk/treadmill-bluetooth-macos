@@ -5,6 +5,7 @@ Documentation-first workspace for `treadmill-bluetooth-macos`.
 - `adr/` — Architecture Decision Records.
 - `research/` — protocol reverse-engineering notes, BLE captures, findings.
   - [003](research/003-reliability-architecture-review.md) / [004](research/004-independent-reliability-review.md) — reliability plan; tasks **035–047 done**.
+  - [009](research/009-treadmill-self-stop-at-90-min.md) — belt stopped by itself at exactly 90:00 (**open**, waiting for a second case).
 - `tasks/` — task specs (`000-name.md`); write before starting work.
   - Reliability `035`–`047` + live smoke [048](tasks/048-live-smoke-035-047.md).
   - Architecture wave `049`–`056`: module splits (store/CLI/daemon/zone_hold),
