@@ -6,7 +6,7 @@
 >
 > - **FTMS confirmed.** Advertises `0x1826`; full GATT in
 >   [`gatt-snapshot.json`](gatt-snapshot.json). DIS: model `W2PRO`,
->   FW `SDC_W2_BT_V3.03-50-54`, manufacturer `YESOUL`.
+>   HW revision `SDC_W2_BT_V3.03-50-54`, FW `V357`, manufacturer `YESOUL`.
 > - **Telemetry works:** `0x2ACD` notifies ~2/s; speed (0.01 km/h) +
 >   total distance (uint24 m) decoded live. No inclination field.
 > - **Control works:** `0x2AD9` RequestControl (0x00) → success;

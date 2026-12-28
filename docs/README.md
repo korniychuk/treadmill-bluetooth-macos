@@ -6,6 +6,7 @@ Documentation-first workspace for `treadmill-bluetooth-macos`.
 - `research/` — protocol reverse-engineering notes, BLE captures, findings.
   - [003](research/003-reliability-architecture-review.md) / [004](research/004-independent-reliability-review.md) — reliability plan; tasks **035–047 done**.
   - [009](research/009-treadmill-self-stop-at-90-min.md) — belt stopped by itself at exactly 90:00 (**open**, waiting for a second case).
+  - [00a](research/00a-incline-firmware-and-control-paths.md) — incline: no firmware path found, remote replay via ESP32 is the realistic one.
 - `tasks/` — task specs (`000-name.md`); write before starting work.
   - Reliability `035`–`047` + live smoke [048](tasks/048-live-smoke-035-047.md).
   - Architecture wave `049`–`056`: module splits (store/CLI/daemon/zone_hold),
@@ -23,5 +24,7 @@ Documentation-first workspace for `treadmill-bluetooth-macos`.
     release archive ships `install-prebuilt.sh` + archive check; [067](tasks/067-installer-path-guidance.md)
     `tm` alias in `~/.bin`/`~/.local/bin` + PATH hint; [068](tasks/068-json-cli-contract.md)
     `tm stats --json` / `tm samples` JSON export. [065](tasks/065-start-with-speed.md) `tm start --speed` (idea from PR #4; **done**, live-verified).
+  - [06b](tasks/06b-step-reminders.md) configurable step reminders (**design**, waiting for approval).
 - `backlog/` — not-yet-scheduled work. `004`–`011` done (see each file).
 - `ideas/` — loose ideas / future directions.
+  - [06c](ideas/06c-incline-over-bluetooth.md) incline control over Bluetooth.
