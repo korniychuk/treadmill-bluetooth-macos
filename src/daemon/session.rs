@@ -752,7 +752,13 @@ fn fire_step_reminders(
     credited_at: DateTime<Utc>,
     delta_steps: i64,
 ) {
-    match step_reminder_bodies(store, reminders, credited_at, delta_steps, PresenceState::Walking) {
+    match step_reminder_bodies(
+        store,
+        reminders,
+        credited_at,
+        delta_steps,
+        PresenceState::Walking,
+    ) {
         Ok(bodies) => {
             for body in bodies {
                 info!(%credited_at, delta_steps, "daily step reminder fired");
@@ -775,19 +781,32 @@ fn step_reminder_bodies(
     if reminders.is_empty() || delta_steps <= 0 || presence != PresenceState::Walking {
         return Ok(Vec::new());
     }
-    let date = credited_at.with_timezone(&Local).format("%Y-%m-%d").to_string();
-    let stats = store.stats_for(&date)?
+    let date = credited_at
+        .with_timezone(&Local)
+        .format("%Y-%m-%d")
+        .to_string();
+    let stats = store
+        .stats_for(&date)?
         .ok_or_else(|| anyhow!("expected daily totals for credited date {date}"))?;
-    Ok(reminders.iter().filter_map(|reminder| {
-        let milestone = crossed_milestone(reminder, stats.steps, delta_steps)?;
-        Some(render_text(&reminder.text, milestone, &stats))
-    }).collect())
+    Ok(reminders
+        .iter()
+        .filter_map(|reminder| {
+            let milestone = crossed_milestone(reminder, stats.steps, delta_steps)?;
+            Some(render_text(&reminder.text, milestone, &stats))
+        })
+        .collect())
 }
 
 fn render_text(text: &str, milestone: i64, stats: &DailyStats) -> String {
     text.replace("{steps}", &notify::group_thousands(milestone))
-        .replace("{distance}", &format!("{:.2} km", stats.distance_m as f64 / 1000.0))
-        .replace("{time}", &notify::humanize_short(Duration::from_secs(stats.walking_time_s.max(0) as u64)))
+        .replace(
+            "{distance}",
+            &format!("{:.2} km", stats.distance_m as f64 / 1000.0),
+        )
+        .replace(
+            "{time}",
+            &notify::humanize_short(Duration::from_secs(stats.walking_time_s.max(0) as u64)),
+        )
 }
 
 #[cfg(test)]
@@ -813,10 +832,17 @@ mod tests {
     fn discarded_steps_outside_walking_do_not_repeat_milestone() {
         let mut store = memory_store();
         let credited_at = Utc.with_ymd_and_hms(2020, 6, 15, 12, 0, 0).unwrap();
-        store.credit_activity(START, 0, 0, credited_at, None).unwrap();
+        store
+            .credit_activity(START, 0, 0, credited_at, None)
+            .unwrap();
         let reminders = [reminder()];
-        for presence in [PresenceState::AwayWhileRunning, PresenceState::Paused, PresenceState::Unknown] {
-            let bodies = step_reminder_bodies(&store, &reminders, credited_at, 1, presence).unwrap();
+        for presence in [
+            PresenceState::AwayWhileRunning,
+            PresenceState::Paused,
+            PresenceState::Unknown,
+        ] {
+            let bodies =
+                step_reminder_bodies(&store, &reminders, credited_at, 1, presence).unwrap();
             assert!(bodies.is_empty(), "{presence:?}: {bodies:?}");
         }
     }
@@ -824,19 +850,36 @@ mod tests {
     #[test]
     fn reminder_uses_credit_date_at_local_midnight() {
         let mut store = memory_store();
-        let credited_at = Local.with_ymd_and_hms(2020, 6, 15, 23, 59, 59).unwrap().to_utc();
-        store.credit_activity(START, 0, 0, credited_at, None).unwrap();
+        let credited_at = Local
+            .with_ymd_and_hms(2020, 6, 15, 23, 59, 59)
+            .unwrap()
+            .to_utc();
+        store
+            .credit_activity(START, 0, 0, credited_at, None)
+            .unwrap();
         let after_midnight = credited_at + TimeDelta::seconds(1);
-        store.credit_activity(1, 0, 0, after_midnight, None).unwrap();
+        store
+            .credit_activity(1, 0, 0, after_midnight, None)
+            .unwrap();
 
-        let result = step_reminder_bodies(&store, &[reminder()], credited_at, 1, PresenceState::Walking);
-        assert!(matches!(&result, Ok(bodies) if bodies == &["6,000"]), "{result:?}");
+        let result = step_reminder_bodies(
+            &store,
+            &[reminder()],
+            credited_at,
+            1,
+            PresenceState::Walking,
+        );
+        assert!(
+            matches!(&result, Ok(bodies) if bodies == &["6,000"]),
+            "{result:?}"
+        );
     }
 
     #[test]
     fn no_reminders_skip_daily_totals_lookup() {
         let store = memory_store();
-        let bodies = step_reminder_bodies(&store, &[], Utc::now(), 1, PresenceState::Walking).unwrap();
+        let bodies =
+            step_reminder_bodies(&store, &[], Utc::now(), 1, PresenceState::Walking).unwrap();
         assert!(bodies.is_empty());
     }
 
@@ -849,7 +892,11 @@ mod tests {
             ..DailyStats::default()
         };
         assert_eq!(
-            render_text("🦘 Сделай три выпрыжки!\n👟 Сделано {steps} шагов · {distance} · {time} · {foo}", 7000, &stats),
+            render_text(
+                "🦘 Сделай три выпрыжки!\n👟 Сделано {steps} шагов · {distance} · {time} · {foo}",
+                7000,
+                &stats
+            ),
             "🦘 Сделай три выпрыжки!\n👟 Сделано 7,000 шагов · 3.92 km · 1h18m · {foo}"
         );
     }

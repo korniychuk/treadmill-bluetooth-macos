@@ -22,7 +22,9 @@ struct InvalidReminder {
 
 pub fn load_step_reminders() -> Vec<StepReminder> {
     let Some(path) = config_path() else {
-        warn!("step reminders: could not resolve the config path; expected HOME or TREADMILL_CONFIG");
+        warn!(
+            "step reminders: could not resolve the config path; expected HOME or TREADMILL_CONFIG"
+        );
         return Vec::new();
     };
     let raw = match std::fs::read_to_string(&path) {
@@ -47,17 +49,25 @@ pub fn load_step_reminders() -> Vec<StepReminder> {
     reminders
 }
 
-fn parse_step_reminders(raw: &str) -> Result<(Vec<StepReminder>, Vec<InvalidReminder>), toml::de::Error> {
+fn parse_step_reminders(
+    raw: &str,
+) -> Result<(Vec<StepReminder>, Vec<InvalidReminder>), toml::de::Error> {
     let value: Value = toml::from_str(raw)?;
     let Some(entries) = value.get("step_reminders") else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let Some(blocks) = entries.as_array().filter(|blocks| blocks.iter().all(Value::is_table)) else {
-        return Ok((Vec::new(), vec![InvalidReminder {
-            block: None,
-            field: "step_reminders",
-            expected: "an array of tables",
-        }]));
+    let Some(blocks) = entries
+        .as_array()
+        .filter(|blocks| blocks.iter().all(Value::is_table))
+    else {
+        return Ok((
+            Vec::new(),
+            vec![InvalidReminder {
+                block: None,
+                field: "step_reminders",
+                expected: "an array of tables",
+            }],
+        ));
     };
 
     let mut reminders = Vec::new();
@@ -81,13 +91,19 @@ fn parse_block(block: &Value) -> Result<Option<StepReminder>, (&'static str, &'s
         Some(value) => value.as_bool().ok_or(("enabled", "a boolean"))?,
         None => true,
     };
-    let start_steps = block.get("start_steps").and_then(Value::as_integer)
+    let start_steps = block
+        .get("start_steps")
+        .and_then(Value::as_integer)
         .filter(|&steps| steps >= 0)
         .ok_or(("start_steps", "an integer >= 0"))?;
-    let every_steps = block.get("every_steps").and_then(Value::as_integer)
+    let every_steps = block
+        .get("every_steps")
+        .and_then(Value::as_integer)
         .filter(|&steps| steps >= 1)
         .ok_or(("every_steps", "an integer >= 1"))?;
-    let text = block.get("text").and_then(Value::as_str)
+    let text = block
+        .get("text")
+        .and_then(Value::as_str)
         .filter(|text| !text.is_empty())
         .ok_or(("text", "a nonempty string"))?;
 
@@ -146,7 +162,10 @@ text = "Stretch\n{steps}"
 
     #[test]
     fn zero_start_never_counts_zero_as_a_milestone() {
-        let reminder = StepReminder { start_steps: 0, ..reminder() };
+        let reminder = StepReminder {
+            start_steps: 0,
+            ..reminder()
+        };
         assert_eq!(crossed_milestone(&reminder, 0, 1), None);
         assert_eq!(crossed_milestone(&reminder, 1, 1), None);
         assert_eq!(crossed_milestone(&reminder, 1000, 1), Some(1000));
@@ -180,9 +199,21 @@ text = "Stretch\n{steps}"
             ("enabled = 1", "enabled", "a boolean"),
             ("", "start_steps", "an integer >= 0"),
             ("start_steps = -1", "start_steps", "an integer >= 0"),
-            ("start_steps = 6\nevery_steps = 0", "every_steps", "an integer >= 1"),
-            ("start_steps = 6\nevery_steps = 1\ntext = \"\"", "text", "a nonempty string"),
-            ("enabled = false\nstart_steps = 6\nevery_steps = 1", "text", "a nonempty string"),
+            (
+                "start_steps = 6\nevery_steps = 0",
+                "every_steps",
+                "an integer >= 1",
+            ),
+            (
+                "start_steps = 6\nevery_steps = 1\ntext = \"\"",
+                "text",
+                "a nonempty string",
+            ),
+            (
+                "enabled = false\nstart_steps = 6\nevery_steps = 1",
+                "text",
+                "a nonempty string",
+            ),
         ] {
             let raw = format!("{VALID}\n[[step_reminders]]\n{fields}\n{VALID}");
             let (reminders, invalid) = parse_step_reminders(&raw).unwrap();
