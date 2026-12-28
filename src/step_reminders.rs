@@ -56,10 +56,7 @@ fn parse_step_reminders(
     let Some(entries) = value.get("step_reminders") else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let Some(blocks) = entries
-        .as_array()
-        .filter(|blocks| blocks.iter().all(Value::is_table))
-    else {
+    let Some(blocks) = entries.as_array() else {
         return Ok((
             Vec::new(),
             vec![InvalidReminder {
@@ -233,14 +230,24 @@ text = "Stretch\n{steps}"
     }
 
     #[test]
-    fn rejects_non_array_of_tables() {
-        for raw in ["step_reminders = true", "step_reminders = [1]"] {
-            let (reminders, invalid) = parse_step_reminders(raw).unwrap();
-            assert!(reminders.is_empty());
-            assert_eq!(invalid.len(), 1);
-            assert_eq!(invalid[0].field, "step_reminders");
-            assert_eq!(invalid[0].expected, "an array of tables");
-        }
+    fn rejects_non_array() {
+        let (reminders, invalid) = parse_step_reminders("step_reminders = true").unwrap();
+        assert!(reminders.is_empty());
+        assert_eq!(invalid.len(), 1);
+        assert_eq!(invalid[0].field, "step_reminders");
+        assert_eq!(invalid[0].expected, "an array of tables");
+    }
+
+    #[test]
+    fn non_table_entry_does_not_disable_valid_siblings() {
+        let raw = r#"step_reminders = [
+            { start_steps = 6000, every_steps = 1000, text = "Stretch\n{steps}" },
+            1,
+        ]"#;
+        let (reminders, invalid) = parse_step_reminders(raw).unwrap();
+        assert_eq!(reminders, [reminder()]);
+        assert_eq!(invalid.len(), 1);
+        assert_eq!(invalid[0].block, Some(2));
     }
 
     #[test]
