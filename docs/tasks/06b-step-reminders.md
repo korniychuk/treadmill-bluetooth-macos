@@ -1,6 +1,7 @@
 # 06b — Напоминания по шагам (`[[step_reminders]]`)
 
-> **Status: in progress** (2026-12-28) — дизайн согласован оператором с правкой: переменные в тексте и перенос строки (D7, D8).
+> **Status: done** (2026-12-28, `afb120c`…`2745f62`) — задеплоено, включено в конфиге оператора. Hot reload проверен на живом демоне, toast отправлен вручную тем же кодом; первая реальная веха при ходьбе ещё не наблюдалась.
+> **Code review:** Astra medium r1 NO-GO (1 P1: не-таблица в массиве отключала соседей) → исправлено → r2 **GO**. 336 тестов, 15 мутаций.
 > **Design review:** Astra medium r1 NO-GO (3 P1, 4 P2) → правки → r2 **GO** (2 P2:
 > формулировка исправлена, мутации — в бриф на реализацию).
 > **Profile:** J1 V1 R1 P2 S1 — чистая функция и один вызов в телеметрийном
@@ -70,9 +71,9 @@ Treadmill
   Вех пройдено к `s`: `0` при `s < start`, иначе `(s - start) / every + 1`; веха `0` не считается.
 - `src/config_apply.rs`, `src/daemon/run_loop.rs`, `src/daemon/config.rs`: поле
   `step_reminders` в `LiveConfig`/`ConfigDelta`, эффект `StepRemindersChanged` (одна строка INFO).
-- `src/daemon/session.rs`: `fire_step_reminders(store, &config.step_reminders, credited_at, deltas.steps)`
+- `src/daemon/session.rs`: `fire_step_reminders(store, &config.step_reminders, credited_at, deltas.steps, accumulator.state())`
   рядом с `celebrate_reached_goals`; без включённых блоков выходит до запроса в БД.
-  Там же чистая `render_text(text, milestone, &DailyStats) -> String`.
+  Там же, в `session.rs`, чистая `render_text(text, milestone, &DailyStats) -> String`.
 - `src/notify.rs`: `step_reminder(body)`; `group_thousands` становится `pub(crate)`.
 - Доки: `config/config.example.toml` (закомментированный блок), `README.md`, `CHANGELOG.md`, `CLAUDE.md`.
 

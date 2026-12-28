@@ -24,7 +24,7 @@ Documentation-first workspace for `treadmill-bluetooth-macos`.
     release archive ships `install-prebuilt.sh` + archive check; [067](tasks/067-installer-path-guidance.md)
     `tm` alias in `~/.bin`/`~/.local/bin` + PATH hint; [068](tasks/068-json-cli-contract.md)
     `tm stats --json` / `tm samples` JSON export. [065](tasks/065-start-with-speed.md) `tm start --speed` (idea from PR #4; **done**, live-verified).
-  - [06b](tasks/06b-step-reminders.md) configurable step reminders (**design**, waiting for approval).
+  - [06b](tasks/06b-step-reminders.md) configurable step reminders `[[step_reminders]]` (**done**).
 - `backlog/` — not-yet-scheduled work. `004`–`011` done (see each file).
 - `ideas/` — loose ideas / future directions.
   - [06c](ideas/06c-incline-over-bluetooth.md) incline control over Bluetooth.
