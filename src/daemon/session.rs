@@ -516,8 +516,14 @@ pub(super) async fn stream_with_presence(
                     // credit_or_hold discards even positive deltas outside Walking.
                     if accumulator.state() == PresenceState::Walking {
                         keep_awake.on_steps(Instant::now());
-                        fire_step_reminders(store, &config.step_reminders, credited_at, deltas.steps);
                     }
+                    fire_step_reminders(
+                        store,
+                        &config.step_reminders,
+                        credited_at,
+                        deltas.steps,
+                        accumulator.state(),
+                    );
                     celebrate_reached_goals(store, &config.goals)?;
                 }
                 persist_daemon_status(state, store, watchdog, db_persist_failures);
@@ -746,22 +752,19 @@ fn celebrate_reached_goals(store: &Store, step_goals: &[Goal]) -> Result<()> {
     Ok(())
 }
 
+/// Show a toast for each reminder whose milestone this credit crossed (06b).
+/// Losing a reminder must not tear down the session, so errors are only logged.
 fn fire_step_reminders(
     store: &Store,
     reminders: &[StepReminder],
     credited_at: DateTime<Utc>,
     delta_steps: i64,
+    presence: PresenceState,
 ) {
-    match step_reminder_bodies(
-        store,
-        reminders,
-        credited_at,
-        delta_steps,
-        PresenceState::Walking,
-    ) {
+    match step_reminder_bodies(store, reminders, credited_at, delta_steps, presence) {
         Ok(bodies) => {
             for body in bodies {
-                info!(%credited_at, delta_steps, "daily step reminder fired");
+                info!(body, "daily step reminder fired");
                 notify::step_reminder(&body);
             }
         }
@@ -771,6 +774,8 @@ fn fire_step_reminders(
     }
 }
 
+/// Toast bodies due for this credit. Steps outside `Walking` never reach the
+/// daily totals, so accepting them would repeat an already reached milestone.
 fn step_reminder_bodies(
     store: &Store,
     reminders: &[StepReminder],
