@@ -32,6 +32,8 @@ and can drive the treadmill (start / stop / target speed). 🏃💨
   widget and a sensor-battery check (`tm status`, low-battery glyph in the
   widget). Optional — everything degrades silently when no sensor is worn.
 - 🎯 **Step-goal milestones** — up to 3 daily goals with native macOS toasts.
+- 🦘 **Step reminders** — your own toast every N steps, e.g. "do three jump squats"
+  every 1,000 steps from 6,000 (`[[step_reminders]]`).
 - 🎛️ **Control** — start / stop / toggle, absolute or ±0.1 km/h relative speed
   (`tm speed up|down` — bind to hotkeys), and the ambient LED strip, on a live link.
 - 🫀 **Zone Hold** — auto-adjusts belt speed to keep your heart rate in a target
@@ -220,6 +222,8 @@ goals = [8000, 10000, 12000]
 - 🧩 `show_speed`, `led_on_connect`, `alacritty_zoom` / `alacritty_zoom_pt`,
   `[zone_hold]` — usually written by the matching `tm …` setter; see the example
   file for defaults.
+- 🦘 `[[step_reminders]]` (optional, none by default) — recurring reminders by daily
+  steps, described below.
 
 On either power source the daemon prevents idle system sleep for 10 minutes
 after the initial connection and after each credited step. Only steps grant
@@ -277,7 +281,7 @@ another terminal multiplexer, a shell prompt, or a desktop status bar.
 
 - 🍎 **macOS only.** The permission flow, notifications, code-signing, LaunchAgent
   and IOKit/CoreFoundation glue are all macOS-specific. No Linux / Windows.
-- 🧪 **Verified on one device** — Yesoul W2 Pro (`FW SDC_W2_BT_V3.03-50-54`). Written
+- 🧪 **Verified on one device** — Yesoul W2 Pro (HW revision `SDC_W2_BT_V3.03-50-54`, FW `V357`). Written
   as generic FTMS, so other FTMS treadmills may work, but are untested.
 - ⛰️ **No incline.** The W2 Pro does not expose inclination over FTMS
   (`SetTargetInclination` → *Operation Failed*, no `0x2AD5`). Incline is remote-only.

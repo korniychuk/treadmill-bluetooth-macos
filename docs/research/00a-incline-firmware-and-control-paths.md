@@ -23,7 +23,7 @@ Confidence: **confirmed** — первичный источник или наш�
 | W2 Lite: наклон тоже только пультом | likely | [W2 Lite manual][w2lite] |
 | Есть Yesoul-модель с наклоном из app / по BLE | unknown — не найдено | — |
 
-Версии нашего экземпляра (DIS): `0x2A26` Firmware = `V357`, `0x2A27` **Hardware** = `SDC_W2_BT_V3.03-50-54`, `0x2A28` Software = `V0.0.1_20251120`. В 001/006 строка `SDC_W2_BT_…` названа FW — по DIS это hardware revision.
+Версии нашего экземпляра (DIS): `0x2A26` Firmware = `V357`, `0x2A27` **Hardware** = `SDC_W2_BT_V3.03-50-54`, `0x2A28` Software = `V0.0.1_20251120`. Раньше в 001/006 строка `SDC_W2_BT_…` ошибочно называлась FW; исправлено.
 
 ## Q2. BLE module / SoC
 

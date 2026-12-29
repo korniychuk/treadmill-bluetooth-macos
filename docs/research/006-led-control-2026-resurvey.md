@@ -7,7 +7,7 @@
 
 **Date:** 2026-08-28  
 **Scope:** read-only internet + this repo’s prior hardware notes. No repo changes.  
-**Device under discussion:** Yesoul W2 Pro (`YS_W2PRO_02395`, FW `SDC_W2_BT_V3.03-50-54`, manufacturer `YESOUL`). Confirmed GATT: FTMS `0x1826` plus vendor `d18d2c10-…` (write, *inside* FTMS), `0xFAB0`, `0xFFF0`, `0xFF00`. Identical GATT previously seen on Sperax RM-01.
+**Device under discussion:** Yesoul W2 Pro (`YS_W2PRO_02395`, HW revision `SDC_W2_BT_V3.03-50-54`, FW `V357`, manufacturer `YESOUL`). Confirmed GATT: FTMS `0x1826` plus vendor `d18d2c10-…` (write, *inside* FTMS), `0xFAB0`, `0xFFF0`, `0xFF00`. Identical GATT previously seen on Sperax RM-01.
 
 **Bottom line:** still **no public byte frame** for the LED strip. Every open-source treadmill stack that speaks FitShow / Sperax / Yesoul implements speed, start/stop, and (sometimes) incline or vibration — never a light/lamp/atmosphere command. The FitShow published opcode table has no LED slot. The UUID `d18d2c10-c44c-11e8-a355-529269fb1459` has **no public protocol document**; the only documented traffic on it is a **time-sync** write from a Sperax RM-01 pcap (this repo, 2026-07). Getting the LED frame still requires capturing the official app.
 
@@ -110,7 +110,7 @@ This repo already fired FitShow-shaped queries at W2 Pro `FFF2` / `FAB1` / `FAB2
 
 Evidence, ranked:
 
-1. **Hardware-confirmed here (2026-07):** write-only characteristic **inside** the standard FTMS service `0x1826`, not in a vendor service. Same tree on Sperax RM-01. DIS on the W2 Pro: model `W2PRO`, FW `SDC_W2_BT_V3.03-50-54`, manufacturer `YESOUL`.
+1. **Hardware-confirmed here (2026-07):** write-only characteristic **inside** the standard FTMS service `0x1826`, not in a vendor service. Same tree on Sperax RM-01. DIS on the W2 Pro: model `W2PRO`, HW revision `SDC_W2_BT_V3.03-50-54`, FW `V357`, manufacturer `YESOUL`.
 2. **Sperax RM-01 pcap (this repo):** only **time-sync frames** on this UUID. No speed, no incline, no LED in that capture.
 3. **UUID shape:** RFC 4122 version 1 (`…-11e8-…`), time field ~October 2018, node `52:92:69:fb:14:59` (locally-administered MAC — typical of `uuid.uuid1()` on a build machine, not a SIG-assigned number). This is how cheap Chinese BLE-module vendors mint 128-bit characteristics.
 4. **Public search is a wash.** Verbatim Google/Bing hits are unrelated Windows GUIDs. GitHub code search requires login and returned empty; grep.app / Sourcegraph index hits: empty. No Nordic Infocenter, no FitShow PDF, no SIG GATT XML.

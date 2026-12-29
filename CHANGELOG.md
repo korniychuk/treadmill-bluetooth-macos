@@ -185,7 +185,8 @@ First open-source release. macOS BLE connector for a Yesoul (FTMS) treadmill.
 See [README → Limitations](./README.md#limitations): macOS-only, verified on the
 Yesoul W2 Pro only, no incline, release binaries not notarized.
 
-[Unreleased]: https://github.com/korniychuk/treadmill-bluetooth-macos/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/korniychuk/treadmill-bluetooth-macos/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/korniychuk/treadmill-bluetooth-macos/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/korniychuk/treadmill-bluetooth-macos/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/korniychuk/treadmill-bluetooth-macos/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/korniychuk/treadmill-bluetooth-macos/compare/v0.3.0...v0.4.0

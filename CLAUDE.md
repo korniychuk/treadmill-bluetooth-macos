@@ -445,7 +445,7 @@ Zone Hold) — **per-user**, живёт **не в этом
 закомментированными строками. Формат — см. `config/config.example.toml`:
 `goals = [8000, 10000, 12000]` + опциональные `workout_gap_minutes` /
 `auto_pause_minutes` / `scan_on_battery` / `show_speed` / `led_on_connect` /
-`alacritty_zoom` / `alacritty_zoom_pt` / `[zone_hold]` (задача 027, см.
+`alacritty_zoom` / `alacritty_zoom_pt` / `[[step_reminders]]` (06b) / `[zone_hold]` (задача 027, см.
 `src/zone_hold/` выше — секцию обычно пишет `tm zone on`/`setup`, не
 руки). Опциональный
 `workout_gap_minutes` (задача 014, дефолт 15) —
@@ -476,7 +476,7 @@ to battery idle at the next scan boundary (~30 s). The setting costs extra
 battery when enabled. It does not wake a sleeping Mac or prevent forced
 lid-close sleep. Walking sleep protection requires no config key.
 
-`[[step_reminders]]` is an optional array of recurring daily step reminders.
+`[[step_reminders]]` (06b) is an optional array of recurring daily step reminders.
 Each block accepts `start_steps`, `every_steps`, `text`, and optional `enabled`.
 The daemon reloads the list while connected.
 
